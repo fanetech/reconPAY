@@ -1,0 +1,434 @@
+# CLAUDE.md — Contexte du projet
+
+> Fichier de contexte pour Claude Code. À lire **en entier** avant toute génération de code.
+> Ce document décrit le projet, l'architecture, les conventions et le découpage en jalons.
+> Mettre à jour ce fichier au fur et à mesure de l'avancement.
+
+---
+
+## 1. Vue d'ensemble du projet
+
+### 1.1. Objectif
+
+Construire une **plateforme de réconciliation automatique des transactions de paiement multi-canaux**, augmentée d'un **module de détection d'anomalies par apprentissage automatique**.
+
+Le système ingère des transactions provenant de plusieurs canaux (TPE, mobile money, e-commerce, virements), les rapproche automatiquement avec les fichiers de règlement des partenaires, identifie les écarts, et détecte de manière proactive les anomalies opérationnelles (incidents canal) et métier (comportements marchands suspects).
+
+### 1.2. Contexte métier
+
+- **Domaine** : fintech / paiement électronique dans l'espace UEMOA (Afrique de l'Ouest).
+- **Volume cible** : > 20 000 transactions/jour, dimensionné pour 50 000/jour.
+- **Utilisateurs** : équipe back-office (analystes, superviseurs) + administrateurs.
+- **Devise principale** : FCFA (XOF), sans décimales par convention métier (montants entiers).
+
+### 1.3. Principe fondamental de l'IA
+
+> **L'IA détecte et propose, l'humain décide et valide.**
+> La détection d'anomalies ne déclenche **JAMAIS** d'action corrective automatique sur les transactions ou les règlements. Elle se limite à alerter et à suggérer. Tout ajustement financier passe par une validation humaine. Ce principe est non négociable (exigence réglementaire + sécurité).
+
+---
+
+## 2. Stack technique
+
+| Couche | Technologie | Notes |
+|---|---|---|
+| Front-end | **Next.js 14** (App Router) + TypeScript | Console web back-office uniquement |
+| Back-end | **NestJS** + TypeScript | API REST, logique métier, orchestration |
+| Service IA | **Python 3.11 + FastAPI** | Prophet + Isolation Forest |
+| ORM | **Prisma** | Schéma déclaratif, migrations |
+| Base de données | **PostgreSQL 16** | Données transactionnelles |
+| Cache / temps réel | **Redis 7** | Compteurs glissants, cache, agrégats |
+| Conteneurisation | **Docker + docker-compose** | Déploiement on-premise |
+| Auth | **JWT** (Passport) en cookies **HttpOnly** | RBAC 3 rôles |
+| Graphiques | **Recharts** | Tableau de bord |
+| Génération PDF | **pdfmake** ou **puppeteer** | Rapports |
+| Génération Excel | **exceljs** | Rapports |
+
+### Versions et contraintes
+- Node.js : 20 LTS
+- Python : 3.11
+- Tout en TypeScript strict côté back et front (`strict: true`).
+- Pas de dépendance cloud propriétaire (souveraineté des données : déploiement on-premise).
+
+---
+
+## 3. Architecture (monorepo)
+
+```
+reconciliation-platform/
+├── backend/                # API NestJS
+│   ├── src/
+│   │   ├── modules/
+│   │   │   ├── ingestion/        # F1 — ingestion des flux
+│   │   │   ├── reconciliation/   # F2 — moteur de réconciliation
+│   │   │   ├── discrepancy/      # F3 — gestion des écarts
+│   │   │   ├── anomaly/          # F4 — orchestration des alertes IA
+│   │   │   ├── dashboard/        # F5 — pilotage & indicateurs
+│   │   │   ├── admin/            # F6 — users, règles, connecteurs
+│   │   │   ├── auth/             # authentification & RBAC
+│   │   │   └── audit/            # piste d'audit transverse
+│   │   ├── common/              # guards, interceptors, decorators, filters
+│   │   ├── config/              # configuration centralisée
+│   │   └── main.ts
+│   ├── prisma/
+│   │   ├── schema.prisma
+│   │   └── migrations/
+│   └── test/
+├── ai-service/             # Service Python FastAPI
+│   ├── app/
+│   │   ├── main.py
+│   │   ├── routers/             # /detect/channel, /detect/merchant
+│   │   ├── models/              # chargement modèles joblib
+│   │   ├── training/            # scripts d'entraînement
+│   │   └── schemas/             # pydantic
+│   ├── notebooks/               # entraînement & évaluation (livrable mémoire)
+│   ├── artifacts/               # modèles sérialisés (.joblib)
+│   └── requirements.txt
+├── frontend/               # Console Next.js
+│   ├── app/
+│   │   ├── (auth)/login/
+│   │   ├── (dashboard)/
+│   │   │   ├── reconciliation/
+│   │   │   ├── discrepancies/
+│   │   │   ├── alerts/
+│   │   │   ├── reports/
+│   │   │   └── admin/
+│   │   └── layout.tsx
+│   ├── components/
+│   ├── lib/                     # client API, hooks, utils
+│   └── types/                   # types partagés
+├── shared/                 # types TypeScript partagés back/front
+├── infra/
+│   ├── docker-compose.yml
+│   ├── init-db/
+│   └── .env.example
+└── CLAUDE.md               # ce fichier
+```
+
+### Communication inter-services
+- Front (Next.js) → Back (NestJS) : REST/JSON, cookies HttpOnly.
+- Back (NestJS) → Service IA (FastAPI) : REST interne, JSON, réseau Docker privé.
+- Back ↔ PostgreSQL : via Prisma.
+- Back ↔ Redis : compteurs temps réel, cache.
+- Le service IA n'est **jamais** exposé directement au front : il est appelé uniquement par le back.
+
+---
+
+## 4. Conventions de code
+
+### Général
+- **Langue du code** : anglais (noms de variables, fonctions, commentaires techniques).
+- **Langue de l'UI** : français (textes affichés aux utilisateurs).
+- **Commits** : format Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, `refactor:`, `test:`).
+- Une branche par jalon : `jalon/J0-socle`, `jalon/J1-ingestion`, etc.
+
+### Back-end (NestJS)
+- Architecture modulaire : un module par domaine fonctionnel.
+- DTOs validés avec `class-validator` + `class-transformer`.
+- Toujours typer les retours. Pas de `any`.
+- Logique métier dans les **services**, jamais dans les contrôleurs.
+- Erreurs via les exceptions NestJS (`BadRequestException`, etc.) + filtre global.
+- Variables d'environnement via `@nestjs/config`, jamais en dur.
+
+### Service IA (Python)
+- Type hints partout. `pydantic` pour les schémas d'entrée/sortie.
+- Modèles chargés **une seule fois au démarrage** (pas à chaque requête).
+- Endpoints stateless. Aucune écriture en base depuis le service IA.
+- `black` + `ruff` pour le formatage et le lint.
+
+### Front-end (Next.js)
+- App Router, Server Components par défaut, Client Components quand nécessaire (`'use client'`).
+- Pas de `localStorage`/`sessionStorage` pour les données sensibles (auth via cookies HttpOnly).
+- Composants réutilisables dans `components/`, logique dans `lib/`.
+- Tailwind CSS pour le style.
+- Types partagés importés depuis `shared/`.
+
+### Base de données (Prisma)
+- Noms de tables en `PascalCase` (modèles Prisma), colonnes en `camelCase`.
+- Toujours `createdAt` / `updatedAt` sur les entités principales.
+- Index sur les colonnes de recherche/jointure fréquentes (référence transaction, dates, marchand).
+- Montants stockés en entiers (FCFA sans décimales) — type `BigInt` ou `Int` selon volumétrie.
+
+---
+
+## 5. Modèle de données (entités principales)
+
+À implémenter dans `backend/prisma/schema.prisma`. Entités clés :
+
+- **User** : `id, email, passwordHash, fullName, role (ANALYST|SUPERVISOR|ADMIN), isActive, createdAt, updatedAt`
+- **Partner** : `id, name, type (BANK|MOBILE_MONEY|SWITCH), code, isActive`
+- **Channel** : `id, name, code (TPE|MOBILE_MONEY|ECOMMERCE|TRANSFER), isActive`
+- **Merchant** : `id, externalId, name, mcc, channelIds, isActive, createdAt`
+- **Transaction** (interne) : `id, externalRef, amount (BigInt, FCFA), currency, channelId, merchantId, partnerId, status, transactionDate, ingestedAt, reconciliationStatus (PENDING|MATCHED|DISCREPANCY), matchedSettlementId?`
+- **SettlementRecord** (partenaire) : `id, partnerRef, amount (BigInt), netAmount (BigInt), fees (BigInt), partnerId, channelId, settlementDate, ingestedAt, reconciliationStatus, matchedTransactionId?`
+- **ReconciliationSession** : `id, startedAt, finishedAt, totalProcessed, matchedCount, discrepancyCount, autoMatchRate (Float), triggeredBy`
+- **Discrepancy** : `id, transactionId?, settlementId?, type (TIMING|FEES|MISSING_INTERNAL|MISSING_PARTNER|DUPLICATE|FORMAT|OTHER), status (OPEN|IN_PROGRESS|RESOLVED|TO_ADJUST|DISCARDED|ESCALATED), suggestedType?, amountGap (BigInt?), assignedTo?, resolvedBy?, validatedBy?, comment?, createdAt, updatedAt`
+- **Alert** (anomalie) : `id, scope (CHANNEL|MERCHANT), targetId, metric, severity (INFO|WARNING|CRITICAL), score (Float), detectedAt, status (OPEN|CONFIRMED|FALSE_POSITIVE|WATCHING), qualifiedBy?, context (Json)`
+- **RuleConfig** : `id, key, value (Json), description, updatedBy, updatedAt` — règles de matching & seuils paramétrables
+- **AuditLog** : `id, userId, action, entityType, entityId, details (Json), timestamp` — inaltérable, append-only
+
+---
+
+## 6. Règles de gestion (rappel — voir specs)
+
+- **RG-01** : matching auto = contrepartie unique respectant référence + tolérances montant & date.
+- **RG-02** : tolérance montant intègre les frais structurels connus (un écart = barème de frais connu n'est pas une anomalie).
+- **RG-03** : fenêtre de date par défaut = 2 jours ouvrés, paramétrable par canal.
+- **RG-04** : transaction non réconciliée après la fenêtre → écart automatique.
+- **RG-05** : unicité du rapprochement (une transaction réconciliée une seule fois).
+- **RG-06** : tout ajustement financier validé par un superviseur avant clôture.
+- **RG-07** : un analyste ne valide pas ses propres ajustements (séparation des tâches).
+- **RG-08** : toute action sur un écart est horodatée et attribuée (inaltérable).
+- **RG-09** : écart non traité au-delà d'un délai configurable → escalade auto au superviseur.
+- **RG-10** : la détection ne déclenche jamais d'action auto (humain dans la boucle).
+- **RG-11** : chaque alerte a un niveau de criticité déterminant les notifications.
+- **RG-12** : la qualification d'une alerte alimente le réentraînement.
+- **RG-13** : tout accès/action sensible journalisé dans la piste d'audit.
+- **RG-14** : moindre privilège (chaque rôle n'accède qu'au nécessaire).
+- **RG-15** : données sensibles protégées, affichage restreint selon le rôle.
+
+---
+
+## 7. Matrice des permissions (RBAC)
+
+| Fonction | ANALYST | SUPERVISOR | ADMIN |
+|---|:---:|:---:|:---:|
+| Consulter tableau de bord | ✅ | ✅ | ✅ |
+| Consulter résultats réconciliation | ✅ | ✅ | ✅ |
+| Qualifier/traiter un écart | ✅ | ✅ | ❌ |
+| Valider un ajustement financier | ❌ | ✅ | ❌ |
+| Escalader un écart | ✅ | ✅ | ❌ |
+| Qualifier une alerte | ✅ | ✅ | ❌ |
+| Déclencher action corrective | ✅ | ✅ | ❌ |
+| Générer rapports standards | ✅ | ✅ | ✅ |
+| Générer rapports réglementaires | ❌ | ✅ | ✅ |
+| Consulter piste d'audit | ❌ | ✅ | ✅ |
+| Gérer utilisateurs/rôles | ❌ | ❌ | ✅ |
+| Paramétrer règles/seuils | ❌ | ❌ | ✅ |
+| Configurer connecteurs | ❌ | ❌ | ✅ |
+
+---
+
+## 8. Exigences non fonctionnelles clés
+
+- **ENF-01/02** : > 20 000 tx/jour, réconciliation quotidienne < 15 min.
+- **ENF-03** : tableau de bord < 3 s, rafraîchissement ≤ 1 min.
+- **ENF-04** : auth robuste, 2FA recommandé pour SUPERVISOR/ADMIN.
+- **ENF-05** : TLS en transit, chiffrement des données sensibles au repos.
+- **ENF-08** : ingestion & réconciliation **idempotentes** et reprenables.
+- **ENF-10/11** : déployable on-premise, conteneurisé.
+- **ENF-12** : UI en français.
+- **ENF-15** : règles métier paramétrables sans modification du code.
+
+---
+
+## 9. Découpage en jalons
+
+> Principe : **livraison par tranches verticales**. Chaque jalon traverse toutes les couches et produit un résultat démontrable. Construire un squelette de bout en bout, puis enrichir.
+> En cas de retard : sacrifier la largeur (formats, rapports) avant la profondeur (chaîne complète).
+
+### ▶ Jalon J0 — Socle technique
+**But** : fondations propres, les 3 services démarrent et communiquent.
+
+**Tâches**
+1. Initialiser le monorepo avec la structure de dossiers (section 3).
+2. Initialiser le projet NestJS dans `backend/`.
+3. Initialiser le projet FastAPI dans `ai-service/`.
+4. Initialiser le projet Next.js dans `frontend/`.
+5. Créer `infra/docker-compose.yml` orchestrant : postgres, redis, backend, ai-service, frontend.
+6. Créer `infra/.env.example` avec toutes les variables.
+7. Ajouter une route `/health` sur chaque service.
+8. Back NestJS : endpoint qui ping le service IA → retourne son statut.
+9. Front Next.js : page qui appelle le back et affiche son statut.
+10. README racine avec instructions de démarrage.
+
+**Critère de réussite** : `docker-compose up` lance les 5 conteneurs ; le front affiche le statut "OK" remontant du back, qui remonte le statut du service IA.
+
+**Définition de "terminé"** : commits sur `jalon/J0-socle`, README à jour, health-checks fonctionnels.
+
+---
+
+### ▶ Jalon J1 — Ingestion & modèle de données
+**But** : des transactions et règlements entrent et sont stockés normalisés.
+
+**Tâches**
+1. Écrire le schéma Prisma complet (section 5). Générer la première migration.
+2. Créer un seed avec données de référence (channels, partners, quelques merchants, users de test pour chaque rôle).
+3. Module `ingestion` NestJS :
+   - Endpoint `POST /ingestion/transactions` (upload CSV transactions internes).
+   - Endpoint `POST /ingestion/settlements` (upload CSV règlements partenaires).
+   - Parser CSV robuste (gestion séparateurs, dates multi-formats, montants).
+   - Au moins 2 connecteurs de normalisation : un format "mobile money", un format "banque".
+   - Idempotence : ne pas réingérer un enregistrement déjà présent (clé naturelle : partnerRef/externalRef).
+4. Validation des données ingérées (champs obligatoires, formats) + rapport d'erreurs.
+5. **Générateur de données synthétiques** (script) : produit des CSV réalistes (volumes, canaux, saisonnalités, ~5 % d'écarts injectés). Réutilisé en J4 et J5.
+
+**Critère de réussite** : uploader un fichier transactions + un fichier règlements → données normalisées présentes en base, ré-upload sans doublon.
+
+---
+
+### ▶ Jalon J2 — Réconciliation déterministe & premiers écrans
+**But** : voir le taux de matching et les écarts dans le front.
+
+**Tâches**
+1. Module `reconciliation` NestJS :
+   - Service moteur de matching appliquant RG-01 à RG-05.
+   - Lecture des règles depuis `RuleConfig` (paramétrable, pas en dur).
+   - Algorithme : 1) référence exacte → 2) tolérance montant (frais connus) → 3) fenêtre date.
+   - Classe chaque transaction : MATCHED ou DISCREPANCY (avec type suggéré).
+   - Crée une `ReconciliationSession` avec stats (total, matched, discrepancy, autoMatchRate).
+   - Endpoint `POST /reconciliation/run` et `GET /reconciliation/sessions/:id`.
+2. Front Next.js :
+   - Page "Réconciliation" : bouton lancer, affichage de la session, taux de matching.
+   - Tableau filtrable (canal, partenaire, marchand, période) des transactions et statuts.
+   - Liste des écarts avec leur type suggéré.
+
+**Critère de réussite** : lancer une réconciliation sur données de test → taux de matching + liste d'écarts affichés dans le front.
+
+---
+
+### ▶ Jalon J3 — Workflow des écarts & sécurité RBAC
+**But** : un analyste traite un écart, un superviseur valide, tout est tracé.
+
+**Tâches**
+1. Module `auth` :
+   - Login/logout, JWT en cookies HttpOnly.
+   - Hash des mots de passe (argon2 ou bcrypt).
+   - Guards RBAC (decorator `@Roles(...)`) appliquant la matrice (section 7).
+2. Module `discrepancy` :
+   - Endpoints : lister (filtré par rôle), qualifier (CU-06), traiter/résoudre (CU-07), escalader (CU-08).
+   - Workflow de statuts : OPEN → IN_PROGRESS → RESOLVED/TO_ADJUST/DISCARDED/ESCALATED.
+   - RG-06/07 : ajustement financier → routage vers SUPERVISOR, interdiction de s'auto-valider.
+   - RG-09 : job d'escalade auto après délai configurable.
+3. Module `audit` :
+   - Intercepteur global journalisant les actions sensibles dans `AuditLog` (append-only).
+   - Endpoint de consultation (SUPERVISOR/ADMIN seulement).
+4. Front :
+   - Page login.
+   - Écran traitement d'écart (qualification, commentaire, résolution).
+   - Écran validation superviseur (file des ajustements à valider).
+   - Affichage conditionnel selon le rôle.
+
+**Critère de réussite** : analyste se connecte, traite un écart avec ajustement → superviseur valide → action visible dans l'audit. Un analyste ne peut pas valider son propre ajustement.
+
+---
+
+### ▶ Jalon J4 — Service IA & détection d'anomalies
+**But** : une anomalie injectée est détectée et alerte.
+
+**Tâches (Python — entraînement hors ligne d'abord)**
+1. Notebook `ai-service/notebooks/training.ipynb` :
+   - Charger l'historique (données synthétiques de J1).
+   - Agréger : séries temporelles par canal (volume/heure, taux succès, latence) → Prophet.
+   - Agréger : features par marchand (volume, montant moyen, nb clients, plages horaires) → Isolation Forest.
+   - Entraîner Prophet (saisonnalités jour/semaine + jours fériés BF) et Isolation Forest.
+   - Évaluer : MAPE (Prophet), précision/rappel (Isolation Forest sur échantillon labellisé manuellement).
+   - Sérialiser les modèles dans `ai-service/artifacts/` (joblib).
+2. Service FastAPI :
+   - Charger les modèles au démarrage.
+   - `POST /detect/channel` : reçoit série temporelle agrégée → score + alerte si résidu hors intervalle.
+   - `POST /detect/merchant` : reçoit features marchand → score d'isolement + alerte si atypique.
+   - Schémas pydantic en entrée/sortie. **Aucune écriture en base.** RG-10 respecté.
+
+**Tâches (NestJS — intégration)**
+3. Module `anomaly` :
+   - Job planifié (cron) qui agrège les flux récents et appelle le service IA.
+   - Stocke les `Alert` retournées, applique le niveau de criticité (RG-11).
+   - Notifications selon criticité (email/log pour la v1).
+   - Endpoint qualification d'alerte (CU-11) : CONFIRMED/FALSE_POSITIVE/WATCHING (RG-12).
+4. Front :
+   - Page "Alertes" : liste triée par criticité.
+   - Détail d'une alerte avec graphique (série + bande normale, ou position du marchand).
+   - Actions de qualification.
+
+**Critère de réussite** : injecter une chute de volume simulée → alerte générée et visible dans le front avec son contexte graphique.
+
+**Note** : ne pas sur-optimiser. Modèle simple + interprétable + bien évalué > modèle complexe.
+
+---
+
+### ▶ Jalon J5 — Tableau de bord, rapports & déploiement
+**But** : démo complète de bout en bout.
+
+**Tâches**
+1. Module `dashboard` + front :
+   - Indicateurs temps quasi-réel : volumes/canal, taux de matching, écarts ouverts, alertes actives, santé canaux.
+   - Graphiques Recharts. Rafraîchissement ≤ 1 min (Redis pour les agrégats).
+2. Module `reports` + front :
+   - Rapport quotidien de réconciliation (PDF + Excel).
+   - Rapport mensuel de synthèse.
+   - Rapport réglementaire (format à préciser). Restriction de rôle.
+3. Déploiement :
+   - Finaliser les Dockerfiles (multi-stage builds).
+   - docker-compose de production.
+   - Documenter la procédure de déploiement.
+   - Préparer le jeu de données de démonstration.
+
+**Critère de réussite** : la chaîne complète tourne — ingestion → réconciliation → traitement écart → détection anomalie → tableau de bord → rapport.
+
+---
+
+## 10. Instructions pour Claude Code
+
+### Démarrage
+- Commencer **toujours** par le jalon en cours (voir section 11 "État d'avancement").
+- Avant de coder une tâche, vérifier qu'elle respecte les conventions (section 4) et les règles de gestion (section 6).
+- Travailler par petits incréments, committer souvent avec des messages clairs.
+
+### Règles impératives
+- ❌ **Jamais** d'action corrective automatique depuis l'IA (RG-10).
+- ❌ **Jamais** de secrets/mots de passe en dur — toujours via variables d'environnement.
+- ❌ **Jamais** stocker l'auth en localStorage côté front (cookies HttpOnly only).
+- ❌ Pas de `any` en TypeScript.
+- ✅ Toujours rendre l'ingestion et la réconciliation idempotentes.
+- ✅ Toujours journaliser les actions sensibles (audit).
+- ✅ Toujours lire les règles de matching/seuils depuis `RuleConfig`, jamais en dur.
+- ✅ UI en français, code en anglais.
+
+### Tests
+- Tests unitaires sur la logique critique : moteur de matching, guards RBAC, idempotence.
+- Au minimum un test e2e par jalon validant le critère de réussite.
+
+### Documentation
+- Mettre à jour le README du module concerné après chaque tâche.
+- Capturer les écrans à la fin de chaque jalon (dossier `docs/screenshots/JX/`).
+- Tenir à jour la section 11 ci-dessous.
+
+---
+
+## 11. État d'avancement (à mettre à jour)
+
+| Jalon | Statut | Date | Notes |
+|---|---|---|---|
+| J0 — Socle | 🟨 En cours | 2026-06-18 | Monorepo + 3 services + docker-compose + health-checks de bout en bout. |
+| J1 — Ingestion | ⬜ À faire | — | — |
+| J2 — Réconciliation | ⬜ À faire | — | — |
+| J3 — Écarts & RBAC | ⬜ À faire | — | — |
+| J4 — IA | ⬜ À faire | — | — |
+| J5 — Dashboard & déploiement | ⬜ À faire | — | — |
+
+> Légende : ⬜ À faire · 🟨 En cours · ✅ Terminé
+
+### Journal de décisions (à compléter au fil de l'eau)
+- _(ex. : 2026-05-12 — choix de bcrypt plutôt qu'argon2 pour compatibilité…)_
+- 2026-06-18 (J0) — Images Docker basées sur `node:20-alpine` et `python:3.11-slim` conformément aux versions cibles, même si l'hôte local tourne en Node 24 / Python 3.13.
+- 2026-06-18 (J0) — Backend préfixé `/api` ; routes santé : `/api/health` (liveness) et `/api/health/aggregate` (backend + ping service IA). Le front consomme l'agrégat via Server Component (URL interne Docker), jamais le service IA en direct.
+- 2026-06-18 (J0) — `ai-service` minimal en J0 (FastAPI + `/health` uniquement) ; Prophet / Isolation Forest / joblib ajoutés en J4.
+- 2026-06-18 (J0) — Frontend Next.js en build `standalone` pour une image runtime légère.
+
+---
+
+## 12. Glossaire métier
+
+- **Réconciliation** : rapprochement entre transactions internes et règlements partenaires.
+- **Écart (discrepancy)** : transaction sans contrepartie ou avec divergence.
+- **Règlement (settlement)** : reversement par un partenaire après compensation.
+- **Capture** : confirmation d'une transaction autorisée → débit effectif.
+- **Compensation** : transfert de fonds entre banques (via switch GIM-UEMOA).
+- **TPE** : Terminal de Paiement Électronique.
+- **MID / TID** : Merchant ID / Terminal ID.
+- **MCC** : Merchant Category Code.
+- **Chargeback** : contestation d'un paiement par le client.
+- **Faux positif** : alerte d'anomalie qui n'en était pas une.
+- **Prophet** : modèle de prévision de séries temporelles (détection par résidus).
+- **Isolation Forest** : modèle de détection d'anomalies multi-dimensionnel non supervisé.
