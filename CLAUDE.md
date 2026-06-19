@@ -402,7 +402,7 @@ reconciliation-platform/
 |---|---|---|---|
 | J0 — Socle | ✅ Terminé | 2026-06-18 | Monorepo + 3 services + docker-compose + health-checks de bout en bout (5 conteneurs healthy). |
 | J1 — Ingestion | ✅ Terminé | 2026-06-18 | Schéma Prisma complet + migration + seed + ingestion CSV idempotente (2 connecteurs) + générateur synthétique. |
-| J2 — Réconciliation | ⬜ À faire | — | — |
+| J2 — Réconciliation | ✅ Terminé | 2026-06-19 | Moteur déterministe (RG-01→05, seuils RuleConfig) + sessions + écarts typés + écrans front (lancer, taux, tableau filtrable, liste écarts). Taux validé 92,3%. |
 | J3 — Écarts & RBAC | ⬜ À faire | — | — |
 | J4 — IA | ⬜ À faire | — | — |
 | J5 — Dashboard & déploiement | ⬜ À faire | — | — |
@@ -421,6 +421,11 @@ reconciliation-platform/
 - 2026-06-18 (J1) — Idempotence par clé naturelle unique : `(externalRef, channelId)` pour les transactions, `(partnerRef, partnerId)` pour les règlements. Ré-upload → `skippedDuplicates`, 0 réinsertion.
 - 2026-06-18 (J1) — Marchands inconnus créés à la volée à l'ingestion (pas de perte de transaction).
 - 2026-06-18 (J1) — Image backend : `prisma generate` au build, `prisma migrate deploy` au boot du conteneur (migrations idempotentes).
+- 2026-06-19 (J1/Docker) — Backend conteneurisé sur **node:20-slim (Debian)** et non Alpine : le moteur Prisma musl exige libssl 1.1 absente d'Alpine 3 → boucle de boot. `binaryTargets=["native","debian-openssl-3.0.x"]`.
+- 2026-06-19 (J1/Docker) — `incremental` retiré du tsconfig et `*.tsbuildinfo` exclu du contexte Docker : un tsbuildinfo obsolète faisait que `nest build` n'émettait que les `.d.ts` (pas les `.js`) → `dist/main.js` absent.
+- 2026-06-19 (J2) — Clé de rapprochement : règlement `partnerRef = STL-<externalRef>` ; le moteur retire le préfixe pour retrouver la transaction (RG-01).
+- 2026-06-19 (J2) — Frais structurels portés par la colonne `fees` du règlement (montant brut = montant tx) → conformes à RG-02, ne génèrent pas d'écart de montant. Types d'écart : MISSING_PARTNER, MISSING_INTERNAL, TIMING, DUPLICATE.
+- 2026-06-19 (J2) — Le front ne parle jamais au backend en direct : routes proxy Next.js (`/api/reconciliation/*`) côté serveur relaient vers l'URL interne Docker.
 
 ---
 

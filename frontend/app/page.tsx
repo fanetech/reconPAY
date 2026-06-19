@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { fetchAggregatedHealth } from '@/lib/api';
 import { StatusBadge } from '@/components/StatusBadge';
 
@@ -56,6 +57,15 @@ export default async function HomePage() {
           Dernière vérification : {new Date(health.timestamp).toLocaleString('fr-FR')}
         </p>
       )}
+
+      <nav className="flex gap-3">
+        <Link
+          href="/reconciliation"
+          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-500"
+        >
+          Accéder à la réconciliation →
+        </Link>
+      </nav>
     </main>
   );
 }
