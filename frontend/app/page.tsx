@@ -60,8 +60,14 @@ export default async function HomePage() {
 
       <nav className="flex flex-wrap gap-3">
         <Link
-          href="/reconciliation"
+          href="/dashboard"
           className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-500"
+        >
+          Tableau de bord →
+        </Link>
+        <Link
+          href="/reconciliation"
+          className="rounded-lg border border-neutral-700 px-4 py-2 text-sm font-medium transition hover:bg-neutral-800"
         >
           Réconciliation →
         </Link>

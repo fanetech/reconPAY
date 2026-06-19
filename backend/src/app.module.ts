@@ -4,6 +4,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import configuration from './config/configuration';
 import { PrismaModule } from './prisma/prisma.module';
+import { RedisModule } from './redis/redis.module';
 import { HealthModule } from './modules/health/health.module';
 import { IngestionModule } from './modules/ingestion/ingestion.module';
 import { ReconciliationModule } from './modules/reconciliation/reconciliation.module';
@@ -11,6 +12,8 @@ import { AuthModule } from './modules/auth/auth.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { DiscrepancyModule } from './modules/discrepancy/discrepancy.module';
 import { AnomalyModule } from './modules/anomaly/anomaly.module';
+import { DashboardModule } from './modules/dashboard/dashboard.module';
+import { ReportsModule } from './modules/reports/reports.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { AuditInterceptor } from './common/interceptors/audit.interceptor';
@@ -20,6 +23,7 @@ import { AuditInterceptor } from './common/interceptors/audit.interceptor';
     ConfigModule.forRoot({ isGlobal: true, load: [configuration] }),
     ScheduleModule.forRoot(),
     PrismaModule,
+    RedisModule,
     AuditModule,
     AuthModule,
     HealthModule,
@@ -27,6 +31,8 @@ import { AuditInterceptor } from './common/interceptors/audit.interceptor';
     ReconciliationModule,
     DiscrepancyModule,
     AnomalyModule,
+    DashboardModule,
+    ReportsModule,
   ],
   providers: [
     // Auth global (JWT) puis RBAC (rôles). Ordre important.

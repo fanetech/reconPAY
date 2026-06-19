@@ -89,11 +89,26 @@ npm run dev            # http://localhost:3000
 
 | Jalon | Statut |
 |---|---|
-| J0 — Socle technique | 🟨 En cours |
-| J1 — Ingestion & modèle de données | ⬜ À faire |
-| J2 — Réconciliation déterministe | ⬜ À faire |
-| J3 — Workflow écarts & RBAC | ⬜ À faire |
-| J4 — Service IA & détection | ⬜ À faire |
-| J5 — Dashboard, rapports & déploiement | ⬜ À faire |
+| J0 — Socle technique | ✅ Terminé |
+| J1 — Ingestion & modèle de données | ✅ Terminé |
+| J2 — Réconciliation déterministe | ✅ Terminé |
+| J3 — Workflow écarts & RBAC | ✅ Terminé |
+| J4 — Service IA & détection | ✅ Terminé |
+| J5 — Dashboard, rapports & déploiement | ✅ Terminé |
 
-Détail des jalons dans [`CLAUDE.md`](./CLAUDE.md) (§9).
+Détail des jalons dans [`CLAUDE.md`](./CLAUDE.md) (§9). Déploiement :
+[`infra/DEPLOYMENT.md`](./infra/DEPLOYMENT.md).
+
+## Pages de la console
+
+| Page | Rôles | Description |
+|---|---|---|
+| `/login` | — | Connexion (cookie HttpOnly) |
+| `/dashboard` | tous | Indicateurs temps quasi-réel (Recharts) + rapports |
+| `/reconciliation` | tous (run: analyste/superviseur) | Lancer, taux, tableau filtrable, écarts |
+| `/discrepancies` | tous (traitement: analyste/superviseur) | Workflow des écarts, validation superviseur |
+| `/alerts` | tous (qualif: analyste/superviseur) | Alertes IA triées par criticité |
+| `/audit` | superviseur/admin | Piste d'audit |
+
+Comptes de test (mot de passe `Password123!`) : `analyst@`, `supervisor@`,
+`admin@demo.local`.

@@ -405,7 +405,7 @@ reconciliation-platform/
 | J2 — Réconciliation | ✅ Terminé | 2026-06-19 | Moteur déterministe (RG-01→05, seuils RuleConfig) + sessions + écarts typés + écrans front (lancer, taux, tableau filtrable, liste écarts). Taux validé 92,3%. |
 | J3 — Écarts & RBAC | ✅ Terminé | 2026-06-19 | Auth JWT (cookies HttpOnly, argon2) + guards RBAC (matrice §7) + workflow écarts (qualifier/résoudre/valider/escalader, RG-06/07) + audit append-only + escalade auto (RG-09) + écrans front par rôle. |
 | J4 — IA | ✅ Terminé | 2026-06-19 | Service FastAPI (détection canal par série + marchand Isolation Forest, modèle entraîné au boot) + module anomaly (cron, agrégation SQL, alertes typées par criticité RG-11, qualification RG-12) + front Alertes avec graphique. |
-| J5 — Dashboard & déploiement | ⬜ À faire | — | — |
+| J5 — Dashboard & déploiement | ✅ Terminé | 2026-06-19 | Tableau de bord Recharts (volumes/canal, taux, écarts, alertes, santé) avec cache Redis + rapports PDF/Excel (restriction rôle) + docker-compose prod + doc déploiement + script démo. |
 
 > Légende : ⬜ À faire · 🟨 En cours · ✅ Terminé
 
@@ -434,6 +434,9 @@ reconciliation-platform/
 - 2026-06-19 (J4) — Détection canal : approche **série temporelle interprétable** (médiane ± k·MAD, z-score robuste) plutôt que Prophet — bien plus léger à conteneuriser, conforme à « simple + interprétable > complexe » du cahier. Détection marchand : **Isolation Forest** (scikit-learn) entraîné au démarrage (lifespan) et sérialisé en `artifacts/*.joblib`.
 - 2026-06-19 (J4) — Service IA stateless, **aucune écriture en base** (RG-10) ; le backend (module anomaly) agrège (SQL `date_trunc`/features marchand), appelle l'IA, stocke les `Alert` avec criticité et trie par sévérité (RG-11). Qualification CONFIRMED/FALSE_POSITIVE/WATCHING (CU-11, RG-12).
 - 2026-06-19 (J4) — Détection planifiée toutes les 30 min (`@nestjs/schedule`) + déclenchement manuel via `/api/anomalies/run`.
+- 2026-06-19 (J5) — Dashboard : agrégats mis en cache Redis (TTL 30s, ENF-03) avec dégradation gracieuse si Redis indisponible. Graphiques Recharts (client) rafraîchis toutes les 60s.
+- 2026-06-19 (J5) — Rapports : Excel (exceljs) accessible à tous, PDF (pdfmake, marqué réglementaire) restreint SUPERVISOR/ADMIN (§7). Proxy front binaire dédié `/api/backend/reports/[file]`.
+- 2026-06-19 (J5) — Déploiement : `docker-compose.prod.yml` (override) masque postgres/redis/ai-service de l'hôte, `NODE_ENV=production`, `restart: always`. Doc dans `infra/DEPLOYMENT.md`, jeu de démo `infra/seed-demo.sh`.
 
 ---
 
