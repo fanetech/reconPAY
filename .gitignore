@@ -40,3 +40,12 @@ backend/prisma/generated/
 
 # AI artifacts (modèles sérialisés peuvent être volumineux)
 ai-service/artifacts/*.joblib
+
+# Données synthétiques générées (J1)
+backend/prisma/sample-data/
+
+# TS build info
+*.tsbuildinfo
+
+# Claude Code harness
+.claude/

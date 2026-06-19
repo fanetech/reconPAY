@@ -1,0 +1,281 @@
+// Schéma Prisma — plateforme de réconciliation des paiements.
+// Conventions (CLAUDE.md §4) : modèles PascalCase, colonnes camelCase,
+// montants en BigInt (FCFA sans décimales), createdAt/updatedAt sur les
+// entités principales, index sur les colonnes de recherche/jointure.
+
+generator client {
+  provider      = "prisma-client-js"
+  // Cibles binaires : natif (dev macOS/linux) + Debian (image runtime node:20-slim).
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────── Enums ───────────────────────────────
+
+enum Role {
+  ANALYST
+  SUPERVISOR
+  ADMIN
+}
+
+enum PartnerType {
+  BANK
+  MOBILE_MONEY
+  SWITCH
+}
+
+enum ChannelCode {
+  TPE
+  MOBILE_MONEY
+  ECOMMERCE
+  TRANSFER
+}
+
+enum ReconciliationStatus {
+  PENDING
+  MATCHED
+  DISCREPANCY
+}
+
+enum DiscrepancyType {
+  TIMING
+  FEES
+  MISSING_INTERNAL
+  MISSING_PARTNER
+  DUPLICATE
+  FORMAT
+  OTHER
+}
+
+enum DiscrepancyStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  TO_ADJUST
+  DISCARDED
+  ESCALATED
+}
+
+enum AlertScope {
+  CHANNEL
+  MERCHANT
+}
+
+enum AlertSeverity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+enum AlertStatus {
+  OPEN
+  CONFIRMED
+  FALSE_POSITIVE
+  WATCHING
+}
+
+// ────────────────────────────── Modèles ──────────────────────────────
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  fullName     String
+  role         Role     @default(ANALYST)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Traçabilité des actions sur les écarts (RG-08)
+  assignedDiscrepancies  Discrepancy[] @relation("DiscrepancyAssignee")
+  resolvedDiscrepancies  Discrepancy[] @relation("DiscrepancyResolver")
+  validatedDiscrepancies Discrepancy[] @relation("DiscrepancyValidator")
+  qualifiedAlerts        Alert[]       @relation("AlertQualifier")
+  auditLogs              AuditLog[]
+
+  @@index([role])
+}
+
+model Partner {
+  id       String      @id @default(uuid())
+  name     String
+  type     PartnerType
+  code     String      @unique
+  isActive Boolean     @default(true)
+
+  transactions Transaction[]
+  settlements  SettlementRecord[]
+
+  @@index([type])
+}
+
+model Channel {
+  id       String      @id @default(uuid())
+  name     String
+  code     ChannelCode @unique
+  isActive Boolean     @default(true)
+
+  transactions Transaction[]
+  settlements  SettlementRecord[]
+}
+
+model Merchant {
+  id         String   @id @default(uuid())
+  externalId String   @unique
+  name       String
+  mcc        String? // Merchant Category Code
+  // Liste des canaux où le marchand opère (référence souple, cf. §5).
+  channelIds String[] @default([])
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  transactions Transaction[]
+
+  @@index([name])
+}
+
+// Transaction interne (côté plateforme).
+model Transaction {
+  id                   String               @id @default(uuid())
+  externalRef          String // référence métier (clé naturelle d'idempotence)
+  amount               BigInt // FCFA, sans décimales
+  currency             String               @default("XOF")
+  channelId            String
+  merchantId           String?
+  partnerId            String?
+  status               String // statut métier brut du flux (CAPTURED, AUTHORIZED, ...)
+  transactionDate      DateTime
+  ingestedAt           DateTime             @default(now())
+  reconciliationStatus ReconciliationStatus @default(PENDING)
+  matchedSettlementId  String?              @unique
+
+  channel          Channel           @relation(fields: [channelId], references: [id])
+  merchant         Merchant?         @relation(fields: [merchantId], references: [id])
+  partner          Partner?          @relation(fields: [partnerId], references: [id])
+  matchedSettlement SettlementRecord? @relation("TxToSettlement", fields: [matchedSettlementId], references: [id])
+  discrepancies    Discrepancy[]
+
+  // Idempotence (ENF-08) : un externalRef est unique par canal.
+  @@unique([externalRef, channelId])
+  @@index([transactionDate])
+  @@index([reconciliationStatus])
+  @@index([merchantId])
+  @@index([partnerId])
+}
+
+// Enregistrement de règlement (côté partenaire).
+model SettlementRecord {
+  id                   String               @id @default(uuid())
+  partnerRef           String // clé naturelle d'idempotence
+  amount               BigInt // montant brut
+  netAmount            BigInt // montant net reversé
+  fees                 BigInt               @default(0) // frais structurels
+  currency             String               @default("XOF")
+  partnerId            String
+  channelId            String
+  settlementDate       DateTime
+  ingestedAt           DateTime             @default(now())
+  reconciliationStatus ReconciliationStatus @default(PENDING)
+  matchedTransactionId String?              @unique
+
+  partner           Partner      @relation(fields: [partnerId], references: [id])
+  channel           Channel      @relation(fields: [channelId], references: [id])
+  matchedTransaction Transaction? @relation("TxToSettlement")
+  discrepancies     Discrepancy[]
+
+  // Idempotence : un partnerRef est unique par partenaire.
+  @@unique([partnerRef, partnerId])
+  @@index([settlementDate])
+  @@index([reconciliationStatus])
+  @@index([channelId])
+}
+
+model ReconciliationSession {
+  id              String    @id @default(uuid())
+  startedAt       DateTime  @default(now())
+  finishedAt      DateTime?
+  totalProcessed  Int       @default(0)
+  matchedCount    Int       @default(0)
+  discrepancyCount Int      @default(0)
+  autoMatchRate   Float     @default(0)
+  triggeredBy     String? // userId ou "system"
+
+  @@index([startedAt])
+}
+
+model Discrepancy {
+  id            String            @id @default(uuid())
+  transactionId String?
+  settlementId  String?
+  type          DiscrepancyType
+  status        DiscrepancyStatus @default(OPEN)
+  suggestedType DiscrepancyType?
+  amountGap     BigInt? // écart de montant en FCFA
+  assignedTo    String?
+  resolvedBy    String?
+  validatedBy   String?
+  comment       String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  transaction Transaction?      @relation(fields: [transactionId], references: [id])
+  settlement  SettlementRecord? @relation(fields: [settlementId], references: [id])
+  assignee    User?             @relation("DiscrepancyAssignee", fields: [assignedTo], references: [id])
+  resolver    User?             @relation("DiscrepancyResolver", fields: [resolvedBy], references: [id])
+  validator   User?             @relation("DiscrepancyValidator", fields: [validatedBy], references: [id])
+
+  @@index([status])
+  @@index([type])
+  @@index([createdAt])
+}
+
+model Alert {
+  id          String        @id @default(uuid())
+  scope       AlertScope
+  targetId    String // channelId ou merchantId selon scope
+  metric      String
+  severity    AlertSeverity @default(INFO)
+  score       Float
+  detectedAt  DateTime      @default(now())
+  status      AlertStatus   @default(OPEN)
+  qualifiedBy String?
+  context     Json // données de contexte (série, position, seuils)
+
+  qualifier User? @relation("AlertQualifier", fields: [qualifiedBy], references: [id])
+
+  @@index([scope, targetId])
+  @@index([severity])
+  @@index([status])
+  @@index([detectedAt])
+}
+
+// Règles de matching & seuils paramétrables (ENF-15 / RG lecture seule).
+model RuleConfig {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  value       Json
+  description String?
+  updatedBy   String?
+  updatedAt   DateTime @updatedAt
+}
+
+// Piste d'audit append-only (RG-08, RG-13).
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?
+  action     String
+  entityType String
+  entityId   String?
+  details    Json?
+  timestamp  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([timestamp])
+  @@index([entityType, entityId])
+  @@index([userId])
+}

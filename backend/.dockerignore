@@ -1,5 +1,7 @@
 node_modules
 dist
+*.tsbuildinfo
+prisma/sample-data
 npm-debug.log
 .env
 .env.local

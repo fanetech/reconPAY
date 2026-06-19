@@ -400,8 +400,8 @@ reconciliation-platform/
 
 | Jalon | Statut | Date | Notes |
 |---|---|---|---|
-| J0 — Socle | 🟨 En cours | 2026-06-18 | Monorepo + 3 services + docker-compose + health-checks de bout en bout. |
-| J1 — Ingestion | ⬜ À faire | — | — |
+| J0 — Socle | ✅ Terminé | 2026-06-18 | Monorepo + 3 services + docker-compose + health-checks de bout en bout (5 conteneurs healthy). |
+| J1 — Ingestion | ✅ Terminé | 2026-06-18 | Schéma Prisma complet + migration + seed + ingestion CSV idempotente (2 connecteurs) + générateur synthétique. |
 | J2 — Réconciliation | ⬜ À faire | — | — |
 | J3 — Écarts & RBAC | ⬜ À faire | — | — |
 | J4 — IA | ⬜ À faire | — | — |
@@ -415,6 +415,12 @@ reconciliation-platform/
 - 2026-06-18 (J0) — Backend préfixé `/api` ; routes santé : `/api/health` (liveness) et `/api/health/aggregate` (backend + ping service IA). Le front consomme l'agrégat via Server Component (URL interne Docker), jamais le service IA en direct.
 - 2026-06-18 (J0) — `ai-service` minimal en J0 (FastAPI + `/health` uniquement) ; Prophet / Isolation Forest / joblib ajoutés en J4.
 - 2026-06-18 (J0) — Frontend Next.js en build `standalone` pour une image runtime légère.
+- 2026-06-18 (J0) — Port hôte PostgreSQL paramétrable (`POSTGRES_PORT`), mis à `5433` en dev (un autre conteneur occupait `5432`). Le réseau interne Docker reste sur `5432`.
+- 2026-06-18 (J1) — Hash des mots de passe en **argon2** (plus robuste que bcrypt) — utilisé dès le seed, réutilisé en J3.
+- 2026-06-18 (J1) — Montants en `BigInt` (FCFA) ; sérialisation JSON via `BigInt.prototype.toJSON = toString` dans `main.ts` (string côté API).
+- 2026-06-18 (J1) — Idempotence par clé naturelle unique : `(externalRef, channelId)` pour les transactions, `(partnerRef, partnerId)` pour les règlements. Ré-upload → `skippedDuplicates`, 0 réinsertion.
+- 2026-06-18 (J1) — Marchands inconnus créés à la volée à l'ingestion (pas de perte de transaction).
+- 2026-06-18 (J1) — Image backend : `prisma generate` au build, `prisma migrate deploy` au boot du conteneur (migrations idempotentes).
 
 ---
 
