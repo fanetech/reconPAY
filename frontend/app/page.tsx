@@ -72,6 +72,12 @@ export default async function HomePage() {
           Gestion des écarts →
         </Link>
         <Link
+          href="/alerts"
+          className="rounded-lg border border-neutral-700 px-4 py-2 text-sm font-medium transition hover:bg-neutral-800"
+        >
+          Alertes IA →
+        </Link>
+        <Link
           href="/login"
           className="rounded-lg border border-neutral-700 px-4 py-2 text-sm font-medium transition hover:bg-neutral-800"
         >

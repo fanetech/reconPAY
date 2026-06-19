@@ -10,6 +10,7 @@ import { ReconciliationModule } from './modules/reconciliation/reconciliation.mo
 import { AuthModule } from './modules/auth/auth.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { DiscrepancyModule } from './modules/discrepancy/discrepancy.module';
+import { AnomalyModule } from './modules/anomaly/anomaly.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { AuditInterceptor } from './common/interceptors/audit.interceptor';
@@ -25,6 +26,7 @@ import { AuditInterceptor } from './common/interceptors/audit.interceptor';
     IngestionModule,
     ReconciliationModule,
     DiscrepancyModule,
+    AnomalyModule,
   ],
   providers: [
     // Auth global (JWT) puis RBAC (rôles). Ordre important.
