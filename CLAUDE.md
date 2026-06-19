@@ -403,7 +403,7 @@ reconciliation-platform/
 | J0 — Socle | ✅ Terminé | 2026-06-18 | Monorepo + 3 services + docker-compose + health-checks de bout en bout (5 conteneurs healthy). |
 | J1 — Ingestion | ✅ Terminé | 2026-06-18 | Schéma Prisma complet + migration + seed + ingestion CSV idempotente (2 connecteurs) + générateur synthétique. |
 | J2 — Réconciliation | ✅ Terminé | 2026-06-19 | Moteur déterministe (RG-01→05, seuils RuleConfig) + sessions + écarts typés + écrans front (lancer, taux, tableau filtrable, liste écarts). Taux validé 92,3%. |
-| J3 — Écarts & RBAC | ⬜ À faire | — | — |
+| J3 — Écarts & RBAC | ✅ Terminé | 2026-06-19 | Auth JWT (cookies HttpOnly, argon2) + guards RBAC (matrice §7) + workflow écarts (qualifier/résoudre/valider/escalader, RG-06/07) + audit append-only + escalade auto (RG-09) + écrans front par rôle. |
 | J4 — IA | ⬜ À faire | — | — |
 | J5 — Dashboard & déploiement | ⬜ À faire | — | — |
 
@@ -426,6 +426,11 @@ reconciliation-platform/
 - 2026-06-19 (J2) — Clé de rapprochement : règlement `partnerRef = STL-<externalRef>` ; le moteur retire le préfixe pour retrouver la transaction (RG-01).
 - 2026-06-19 (J2) — Frais structurels portés par la colonne `fees` du règlement (montant brut = montant tx) → conformes à RG-02, ne génèrent pas d'écart de montant. Types d'écart : MISSING_PARTNER, MISSING_INTERNAL, TIMING, DUPLICATE.
 - 2026-06-19 (J2) — Le front ne parle jamais au backend en direct : routes proxy Next.js (`/api/reconciliation/*`) côté serveur relaient vers l'URL interne Docker.
+- 2026-06-19 (J3) — Auth : JWT signé (8h) stocké en cookie **HttpOnly** `access_token` ; `JwtStrategy` l'extrait du cookie. Guards globaux : `JwtAuthGuard` (sauf `@Public()`) puis `RolesGuard` (`@Roles(...)`).
+- 2026-06-19 (J3) — Audit ciblé via `@Audit(action, entityType)` + intercepteur global (append-only, n'échoue jamais la requête). Pas de log de tout — uniquement les actions sensibles.
+- 2026-06-19 (J3) — RG-06 (validation superviseur) et RG-07 (un resolver ne valide pas son propre ajustement) appliqués dans `DiscrepancyService.validateAdjustment`.
+- 2026-06-19 (J3) — Escalade auto (RG-09) : cron horaire `@nestjs/schedule`, délai lu depuis RuleConfig `discrepancy.autoEscalationHours`.
+- 2026-06-19 (J3) — Front : proxy générique `/api/backend/[...path]` transmet le cookie HttpOnly au backend ; `lib/api.ts` (Server Components) relaie aussi le cookie via `next/headers`.
 
 ---
 

@@ -1,0 +1,48 @@
+import { NextRequest, NextResponse } from 'next/server';
+
+export const dynamic = 'force-dynamic';
+
+const BACKEND_URL =
+  process.env.BACKEND_INTERNAL_URL ?? 'http://localhost:3001';
+
+/**
+ * Proxy générique authentifié : relaie /api/backend/<path> vers le backend
+ * interne en transmettant le cookie HttpOnly. Le navigateur ne parle jamais
+ * directement au backend (cf. CLAUDE.md §3).
+ */
+async function proxy(req: NextRequest, path: string[]): Promise<NextResponse> {
+  const target = `${BACKEND_URL}/api/${path.join('/')}${req.nextUrl.search}`;
+  const init: RequestInit = {
+    method: req.method,
+    headers: {
+      cookie: req.headers.get('cookie') ?? '',
+      'Content-Type': 'application/json',
+    },
+    cache: 'no-store',
+  };
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    init.body = await req.text();
+  }
+
+  try {
+    const res = await fetch(target, init);
+    const text = await res.text();
+    const data = text ? JSON.parse(text) : {};
+    return NextResponse.json(data, { status: res.status });
+  } catch {
+    return NextResponse.json({ error: 'Backend injoignable' }, { status: 502 });
+  }
+}
+
+type Ctx = { params: { path: string[] } };
+
+export const GET = (req: NextRequest, { params }: Ctx) =>
+  proxy(req, params.path);
+export const POST = (req: NextRequest, { params }: Ctx) =>
+  proxy(req, params.path);
+export const PATCH = (req: NextRequest, { params }: Ctx) =>
+  proxy(req, params.path);
+export const PUT = (req: NextRequest, { params }: Ctx) =>
+  proxy(req, params.path);
+export const DELETE = (req: NextRequest, { params }: Ctx) =>
+  proxy(req, params.path);

@@ -11,7 +11,7 @@ export async function GET(req: NextRequest) {
   try {
     const res = await fetch(
       `${BACKEND_URL}/api/reconciliation/transactions?${qs}`,
-      { cache: 'no-store' },
+      { cache: 'no-store', headers: { cookie: req.headers.get('cookie') ?? '' } },
     );
     const data = await res.json();
     return NextResponse.json(data, { status: res.status });

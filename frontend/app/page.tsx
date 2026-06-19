@@ -58,12 +58,24 @@ export default async function HomePage() {
         </p>
       )}
 
-      <nav className="flex gap-3">
+      <nav className="flex flex-wrap gap-3">
         <Link
           href="/reconciliation"
           className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-500"
         >
-          Accéder à la réconciliation →
+          Réconciliation →
+        </Link>
+        <Link
+          href="/discrepancies"
+          className="rounded-lg border border-neutral-700 px-4 py-2 text-sm font-medium transition hover:bg-neutral-800"
+        >
+          Gestion des écarts →
+        </Link>
+        <Link
+          href="/login"
+          className="rounded-lg border border-neutral-700 px-4 py-2 text-sm font-medium transition hover:bg-neutral-800"
+        >
+          Connexion
         </Link>
       </nav>
     </main>

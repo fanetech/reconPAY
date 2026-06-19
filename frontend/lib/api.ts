@@ -106,7 +106,14 @@ export interface ReferenceData {
 
 async function getJson<T>(path: string): Promise<T | null> {
   try {
-    const res = await fetch(`${BACKEND_URL}/api${path}`, { cache: 'no-store' });
+    // Server Component : transmet le cookie HttpOnly au backend (endpoints
+    // protégés par le guard JWT global). `cookies()` n'est lisible que côté serveur.
+    const { cookies } = await import('next/headers');
+    const cookieHeader = cookies().toString();
+    const res = await fetch(`${BACKEND_URL}/api${path}`, {
+      cache: 'no-store',
+      headers: cookieHeader ? { cookie: cookieHeader } : {},
+    });
     if (!res.ok) return null;
     return (await res.json()) as T;
   } catch {
