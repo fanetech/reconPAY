@@ -12,6 +12,13 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import {
+  ArrowLeftRight,
+  CheckCircle2,
+  Clock,
+  TriangleAlert,
+} from 'lucide-react';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatFcfa, formatPercent } from '@/lib/format';
 
 interface DashboardData {
@@ -32,27 +39,44 @@ interface DashboardData {
 }
 
 const SEV_COLORS: Record<string, string> = {
-  CRITICAL: '#ef4444',
-  WARNING: '#f59e0b',
-  INFO: '#9ca3af',
+  CRITICAL: 'hsl(var(--destructive))',
+  WARNING: 'hsl(var(--warning))',
+  INFO: 'hsl(var(--muted-foreground))',
 };
 
-function Card({
+const SEV_LABEL: Record<string, string> = {
+  CRITICAL: 'Critique',
+  WARNING: 'Avertissement',
+  INFO: 'Info',
+};
+
+function Kpi({
   label,
   value,
-  accent,
+  icon: Icon,
+  tone,
 }: {
   label: string;
   value: string | number;
-  accent?: string;
+  icon: React.ComponentType<{ className?: string }>;
+  tone: string;
 }) {
   return (
-    <div className="rounded-xl border border-neutral-800 p-4">
-      <div className="text-xs uppercase tracking-wide text-neutral-500">
-        {label}
-      </div>
-      <div className={`mt-1 text-2xl font-semibold ${accent ?? ''}`}>{value}</div>
-    </div>
+    <Card>
+      <CardContent className="flex items-center gap-4 p-5">
+        <div
+          className={`flex h-11 w-11 items-center justify-center rounded-lg ${tone}`}
+        >
+          <Icon className="h-5 w-5" />
+        </div>
+        <div>
+          <div className="text-xs uppercase tracking-wide text-muted-foreground">
+            {label}
+          </div>
+          <div className="text-2xl font-semibold tabular-nums">{value}</div>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -65,10 +89,7 @@ export function DashboardCharts() {
       const res = await fetch('/api/backend/dashboard/summary', {
         cache: 'no-store',
       });
-      if (!res.ok) {
-        setError(true);
-        return;
-      }
+      if (!res.ok) return setError(true);
       setData(await res.json());
       setError(false);
     } catch {
@@ -78,126 +99,171 @@ export function DashboardCharts() {
 
   useEffect(() => {
     void load();
-    // Rafraîchissement ≤ 1 min (ENF-03).
-    const t = setInterval(load, 60_000);
+    const t = setInterval(load, 60_000); // ENF-03
     return () => clearInterval(t);
   }, []);
 
   if (error) {
-    return <p className="text-sm text-red-400">Tableau de bord indisponible.</p>;
+    return (
+      <p className="text-sm text-destructive">Tableau de bord indisponible.</p>
+    );
   }
   if (!data) {
-    return <p className="text-sm text-neutral-500">Chargement…</p>;
+    return <p className="text-sm text-muted-foreground">Chargement…</p>;
   }
+
+  const sevData = data.alertsBySeverity.map((s) => ({
+    ...s,
+    label: SEV_LABEL[s.severity] ?? s.severity,
+  }));
 
   return (
     <div className="space-y-6">
-      {/* Indicateurs clés */}
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <Card label="Transactions" value={data.totals.transactions} />
-        <Card
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Kpi
+          label="Transactions"
+          value={data.totals.transactions.toLocaleString('fr-FR')}
+          icon={ArrowLeftRight}
+          tone="bg-primary/15 text-primary"
+        />
+        <Kpi
           label="Taux de matching"
           value={formatPercent(data.totals.matchRate)}
-          accent="text-green-400"
+          icon={CheckCircle2}
+          tone="bg-success/15 text-success"
         />
-        <Card
+        <Kpi
           label="Écarts ouverts"
           value={data.openDiscrepancies}
-          accent="text-amber-400"
+          icon={TriangleAlert}
+          tone="bg-warning/15 text-warning"
         />
-        <Card
+        <Kpi
           label="Alertes actives"
           value={data.activeAlerts}
-          accent="text-red-400"
+          icon={Clock}
+          tone="bg-destructive/15 text-destructive"
         />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Volume par canal */}
-        <div className="rounded-xl border border-neutral-800 p-4">
-          <h3 className="mb-3 text-sm font-medium text-neutral-300">
-            Volume par canal
-          </h3>
-          <ResponsiveContainer width="100%" height={220}>
-            <BarChart data={data.volumeByChannel}>
-              <XAxis dataKey="channel" stroke="#9ca3af" fontSize={11} />
-              <YAxis stroke="#9ca3af" fontSize={11} />
-              <Tooltip
-                contentStyle={{
-                  background: '#171717',
-                  border: '1px solid #404040',
-                }}
-              />
-              <Bar dataKey="count" fill="#60a5fa" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-
-        {/* Alertes par sévérité */}
-        <div className="rounded-xl border border-neutral-800 p-4">
-          <h3 className="mb-3 text-sm font-medium text-neutral-300">
-            Alertes actives par criticité
-          </h3>
-          {data.alertsBySeverity.length === 0 ? (
-            <p className="py-12 text-center text-sm text-neutral-500">
-              Aucune alerte active.
-            </p>
-          ) : (
-            <ResponsiveContainer width="100%" height={220}>
-              <PieChart>
-                <Pie
-                  data={data.alertsBySeverity}
+      <div className="grid gap-6 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <CardTitle className="text-base">Volume par canal</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ResponsiveContainer width="100%" height={260}>
+              <BarChart data={data.volumeByChannel}>
+                <XAxis
+                  dataKey="channel"
+                  stroke="hsl(var(--muted-foreground))"
+                  fontSize={11}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <YAxis
+                  stroke="hsl(var(--muted-foreground))"
+                  fontSize={11}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <Tooltip
+                  cursor={{ fill: 'hsl(var(--muted))' }}
+                  contentStyle={{
+                    background: 'hsl(var(--popover))',
+                    border: '1px solid hsl(var(--border))',
+                    borderRadius: '0.5rem',
+                    fontSize: '0.8rem',
+                  }}
+                />
+                <Bar
                   dataKey="count"
-                  nameKey="severity"
-                  outerRadius={80}
-                  label={(e) => `${e.severity}: ${e.count}`}
-                >
-                  {data.alertsBySeverity.map((s) => (
-                    <Cell
-                      key={s.severity}
-                      fill={SEV_COLORS[s.severity] ?? '#9ca3af'}
-                    />
-                  ))}
-                </Pie>
-                <Tooltip />
-              </PieChart>
+                  fill="hsl(var(--chart-1))"
+                  radius={[6, 6, 0, 0]}
+                />
+              </BarChart>
             </ResponsiveContainer>
-          )}
-        </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Alertes par criticité</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {sevData.length === 0 ? (
+              <p className="py-16 text-center text-sm text-muted-foreground">
+                Aucune alerte active.
+              </p>
+            ) : (
+              <ResponsiveContainer width="100%" height={260}>
+                <PieChart>
+                  <Pie
+                    data={sevData}
+                    dataKey="count"
+                    nameKey="label"
+                    innerRadius={55}
+                    outerRadius={85}
+                    paddingAngle={3}
+                  >
+                    {sevData.map((s) => (
+                      <Cell
+                        key={s.severity}
+                        fill={SEV_COLORS[s.severity] ?? 'hsl(var(--muted-foreground))'}
+                      />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    contentStyle={{
+                      background: 'hsl(var(--popover))',
+                      border: '1px solid hsl(var(--border))',
+                      borderRadius: '0.5rem',
+                      fontSize: '0.8rem',
+                    }}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
+          </CardContent>
+        </Card>
       </div>
 
-      {/* Santé des canaux */}
-      <div className="rounded-xl border border-neutral-800 p-4">
-        <h3 className="mb-3 text-sm font-medium text-neutral-300">
-          Santé des canaux
-        </h3>
-        <div className="flex flex-wrap gap-3">
-          {data.channelHealth.map((c) => (
-            <div
-              key={c.channel}
-              className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm ${
-                c.status === 'OK'
-                  ? 'border-green-500/30 bg-green-500/10 text-green-300'
-                  : 'border-red-500/30 bg-red-500/10 text-red-300'
-              }`}
-            >
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  c.status === 'OK' ? 'bg-green-400' : 'bg-red-400'
-                }`}
-              />
-              {c.channel} — {c.status === 'OK' ? 'OK' : 'Dégradé'}
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <p className="text-xs text-neutral-600">
-        Volume total par canal :{' '}
-        {data.volumeByChannel
-          .map((c) => `${c.channel} ${formatFcfa(c.amount)}`)
-          .join(' · ')}
-      </p>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Santé des canaux</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {data.channelHealth.map((c) => {
+              const ok = c.status === 'OK';
+              const vol = data.volumeByChannel.find((v) => v.channel === c.channel);
+              return (
+                <div
+                  key={c.channel}
+                  className="rounded-lg border p-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium">{c.channel}</span>
+                    <span
+                      className={`h-2.5 w-2.5 rounded-full ${
+                        ok ? 'bg-success' : 'bg-destructive'
+                      }`}
+                    />
+                  </div>
+                  <div className="mt-1 text-xs text-muted-foreground">
+                    {ok ? 'Opérationnel' : 'Dégradé'}
+                  </div>
+                  {vol && (
+                    <div className="mt-2 text-xs tabular-nums text-muted-foreground">
+                      {formatFcfa(vol.amount)}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

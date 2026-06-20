@@ -3,10 +3,7 @@ interface Point {
   value: number;
 }
 
-/**
- * Mini-graphique SVG d'une série de canal avec sa bande de normalité.
- * Le dernier point (anormal) est mis en évidence.
- */
+/** Mini-graphique d'une série de canal avec sa bande de normalité. */
 export function AlertSparkline({
   series,
   lower,
@@ -18,8 +15,8 @@ export function AlertSparkline({
 }) {
   if (!series || series.length < 2) return null;
 
-  const w = 320;
-  const h = 80;
+  const w = 280;
+  const h = 72;
   const values = series.map((p) => p.value);
   const min = Math.min(...values, lower);
   const max = Math.max(...values, upper);
@@ -32,27 +29,21 @@ export function AlertSparkline({
     .map((p, i) => `${i === 0 ? 'M' : 'L'} ${x(i).toFixed(1)} ${y(p.value).toFixed(1)}`)
     .join(' ');
 
-  const bandTop = y(upper);
-  const bandHeight = y(lower) - y(upper);
-
   return (
-    <svg width={w} height={h} className="overflow-visible">
-      {/* Bande de normalité */}
+    <svg width={w} height={h} className="shrink-0">
       <rect
         x={0}
-        y={bandTop}
+        y={y(upper)}
         width={w}
-        height={bandHeight}
-        fill="rgba(34,197,94,0.12)"
+        height={Math.max(0, y(lower) - y(upper))}
+        fill="hsl(var(--success) / 0.15)"
       />
-      {/* Série */}
-      <path d={path} fill="none" stroke="#60a5fa" strokeWidth={1.5} />
-      {/* Dernier point */}
+      <path d={path} fill="none" stroke="hsl(var(--chart-1))" strokeWidth={1.5} />
       <circle
         cx={x(series.length - 1)}
         cy={y(values[values.length - 1])}
-        r={3}
-        fill="#f87171"
+        r={3.5}
+        fill="hsl(var(--destructive))"
       />
     </svg>
   );

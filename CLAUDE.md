@@ -437,6 +437,8 @@ reconciliation-platform/
 - 2026-06-19 (J5) — Dashboard : agrégats mis en cache Redis (TTL 30s, ENF-03) avec dégradation gracieuse si Redis indisponible. Graphiques Recharts (client) rafraîchis toutes les 60s.
 - 2026-06-19 (J5) — Rapports : Excel (exceljs) accessible à tous, PDF (pdfmake, marqué réglementaire) restreint SUPERVISOR/ADMIN (§7). Proxy front binaire dédié `/api/backend/reports/[file]`.
 - 2026-06-19 (J5) — Déploiement : `docker-compose.prod.yml` (override) masque postgres/redis/ai-service de l'hôte, `NODE_ENV=production`, `restart: always`. Doc dans `infra/DEPLOYMENT.md`, jeu de démo `infra/seed-demo.sh`.
+- 2026-06-19 (Post-J5/UI) — Refonte du front avec **shadcn/ui** (Radix + Tailwind tokens HSL, mode sombre par défaut + clair). Layout à sidebar (`AppShell` + `AppSidebar`), composants `components/ui/*`, badges sémantiques. Les 6 pages + login refondues.
+- 2026-06-19 (Post-J5/Admin) — Module **admin** (F6, réservé ADMIN §7) : CRUD utilisateurs (argon2, désactivation sans suppression pour préserver l'audit) + édition des `RuleConfig` (ENF-15). Écran front `/admin` (gestion users + règles), actions auditées.
 
 ---
 

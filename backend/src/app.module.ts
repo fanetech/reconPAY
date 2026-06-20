@@ -14,6 +14,7 @@ import { DiscrepancyModule } from './modules/discrepancy/discrepancy.module';
 import { AnomalyModule } from './modules/anomaly/anomaly.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { ReportsModule } from './modules/reports/reports.module';
+import { AdminModule } from './modules/admin/admin.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { AuditInterceptor } from './common/interceptors/audit.interceptor';
@@ -33,6 +34,7 @@ import { AuditInterceptor } from './common/interceptors/audit.interceptor';
     AnomalyModule,
     DashboardModule,
     ReportsModule,
+    AdminModule,
   ],
   providers: [
     // Auth global (JWT) puis RBAC (rôles). Ordre important.

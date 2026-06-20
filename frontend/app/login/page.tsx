@@ -2,6 +2,17 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { ShieldCheck, Loader2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -21,7 +32,7 @@ export default function LoginPage() {
         body: JSON.stringify({ email, password }),
       });
       if (!res.ok) throw new Error('Identifiants invalides');
-      router.push('/discrepancies');
+      router.push('/dashboard');
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur');
@@ -30,59 +41,92 @@ export default function LoginPage() {
     }
   }
 
-  const input =
-    'w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none';
+  function quickFill(role: 'analyst' | 'supervisor' | 'admin') {
+    setEmail(`${role}@demo.local`);
+    setPassword('Password123!');
+  }
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-6">
-      <form
-        onSubmit={submit}
-        className="w-full max-w-sm space-y-4 rounded-xl border border-neutral-800 p-6"
-      >
-        <div>
-          <h1 className="text-xl font-semibold">Connexion</h1>
-          <p className="mt-1 text-sm text-neutral-400">
-            Plateforme de réconciliation
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden px-6">
+      {/* Décor */}
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,hsl(var(--primary)/0.15),transparent_55%)]" />
+
+      <div className="relative w-full max-w-sm">
+        <div className="mb-6 flex flex-col items-center text-center">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/30">
+            <ShieldCheck className="h-6 w-6" />
+          </div>
+          <h1 className="text-xl font-semibold">Plateforme de réconciliation</h1>
+          <p className="text-sm text-muted-foreground">
+            Console back-office paiements
           </p>
         </div>
 
-        <div className="space-y-2">
-          <label className="block text-sm text-neutral-400">Email</label>
-          <input
-            type="email"
-            className={input}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
-        </div>
+        <Card>
+          <CardHeader>
+            <CardTitle>Connexion</CardTitle>
+            <CardDescription>
+              Accédez à votre espace de travail.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={submit} className="space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="email">Email</Label>
+                <Input
+                  id="email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="vous@exemple.local"
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="password">Mot de passe</Label>
+                <Input
+                  id="password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  required
+                />
+              </div>
 
-        <div className="space-y-2">
-          <label className="block text-sm text-neutral-400">Mot de passe</label>
-          <input
-            type="password"
-            className={input}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-        </div>
+              {error && (
+                <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                  {error}
+                </p>
+              )}
 
-        {error && <p className="text-sm text-red-400">{error}</p>}
+              <Button type="submit" className="w-full" disabled={loading}>
+                {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+                Se connecter
+              </Button>
+            </form>
 
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
-        >
-          {loading ? 'Connexion…' : 'Se connecter'}
-        </button>
-
-        <p className="text-xs text-neutral-500">
-          Comptes de test : analyst@ / supervisor@ / admin@demo.local — mot de
-          passe <code>Password123!</code>
-        </p>
-      </form>
+            <div className="mt-5 space-y-2 border-t pt-4">
+              <p className="text-xs text-muted-foreground">
+                Comptes de démonstration
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {(['analyst', 'supervisor', 'admin'] as const).map((r) => (
+                  <Button
+                    key={r}
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => quickFill(r)}
+                  >
+                    {r}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
     </main>
   );
 }

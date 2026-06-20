@@ -1,15 +1,29 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import type {
-  ReferenceData,
-  TransactionPage,
-  TransactionRow,
-} from '@/lib/api';
+import type { ReferenceData, TransactionPage, TransactionRow } from '@/lib/api';
 import { formatDate, formatFcfa } from '@/lib/format';
-import { ReconStatusBadge } from './ReconStatusBadge';
+import { ReconBadge } from '@/components/status-badges';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 
 const PAGE_SIZE = 25;
+const ALL = '__all__';
 
 export function TransactionsTable({ reference }: { reference: ReferenceData }) {
   const [filters, setFilters] = useState({
@@ -29,12 +43,9 @@ export function TransactionsTable({ reference }: { reference: ReferenceData }) {
       limit: String(PAGE_SIZE),
       offset: String(page * PAGE_SIZE),
     };
-    if (filters.channelId) params.channelId = filters.channelId;
-    if (filters.partnerId) params.partnerId = filters.partnerId;
-    if (filters.status) params.status = filters.status;
-    if (filters.from) params.from = filters.from;
-    if (filters.to) params.to = filters.to;
-
+    Object.entries(filters).forEach(([k, v]) => {
+      if (v) params[k] = v;
+    });
     const qs = new URLSearchParams(params).toString();
     const res = await fetch(`/api/reconciliation/transactions?${qs}`, {
       cache: 'no-store',
@@ -47,135 +58,137 @@ export function TransactionsTable({ reference }: { reference: ReferenceData }) {
     void load();
   }, [load]);
 
-  function updateFilter(key: keyof typeof filters, value: string) {
+  function set(key: keyof typeof filters, value: string) {
     setPage(0);
-    setFilters((f) => ({ ...f, [key]: value }));
+    setFilters((f) => ({ ...f, [key]: value === ALL ? '' : value }));
   }
 
   const items: TransactionRow[] = data?.items ?? [];
   const total = data?.total ?? 0;
   const maxPage = Math.max(0, Math.ceil(total / PAGE_SIZE) - 1);
 
-  const selectClass =
-    'rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-sm';
-
   return (
-    <div className="space-y-3">
-      {/* Filtres */}
-      <div className="flex flex-wrap gap-2">
-        <select
-          className={selectClass}
-          value={filters.channelId}
-          onChange={(e) => updateFilter('channelId', e.target.value)}
-        >
-          <option value="">Tous les canaux</option>
-          {reference.channels.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={filters.channelId || ALL} onValueChange={(v) => set('channelId', v)}>
+          <SelectTrigger className="w-44">
+            <SelectValue placeholder="Canal" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL}>Tous les canaux</SelectItem>
+            {reference.channels.map((c) => (
+              <SelectItem key={c.id} value={c.id}>
+                {c.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
 
-        <select
-          className={selectClass}
-          value={filters.partnerId}
-          onChange={(e) => updateFilter('partnerId', e.target.value)}
-        >
-          <option value="">Tous les partenaires</option>
-          {reference.partners.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
+        <Select value={filters.partnerId || ALL} onValueChange={(v) => set('partnerId', v)}>
+          <SelectTrigger className="w-44">
+            <SelectValue placeholder="Partenaire" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL}>Tous les partenaires</SelectItem>
+            {reference.partners.map((p) => (
+              <SelectItem key={p.id} value={p.id}>
+                {p.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
 
-        <select
-          className={selectClass}
-          value={filters.status}
-          onChange={(e) => updateFilter('status', e.target.value)}
-        >
-          <option value="">Tous les statuts</option>
-          <option value="PENDING">En attente</option>
-          <option value="MATCHED">Rapproché</option>
-          <option value="DISCREPANCY">Écart</option>
-        </select>
+        <Select value={filters.status || ALL} onValueChange={(v) => set('status', v)}>
+          <SelectTrigger className="w-40">
+            <SelectValue placeholder="Statut" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL}>Tous les statuts</SelectItem>
+            <SelectItem value="PENDING">En attente</SelectItem>
+            <SelectItem value="MATCHED">Rapproché</SelectItem>
+            <SelectItem value="DISCREPANCY">Écart</SelectItem>
+          </SelectContent>
+        </Select>
 
-        <input
+        <Input
           type="date"
-          className={selectClass}
+          className="w-40"
           value={filters.from}
-          onChange={(e) => updateFilter('from', e.target.value)}
+          onChange={(e) => set('from', e.target.value)}
         />
-        <input
+        <Input
           type="date"
-          className={selectClass}
+          className="w-40"
           value={filters.to}
-          onChange={(e) => updateFilter('to', e.target.value)}
+          onChange={(e) => set('to', e.target.value)}
         />
       </div>
 
-      {/* Tableau */}
-      <div className="overflow-x-auto rounded-lg border border-neutral-800">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-neutral-900/60 text-neutral-400">
-            <tr>
-              <th className="px-3 py-2">Référence</th>
-              <th className="px-3 py-2">Montant</th>
-              <th className="px-3 py-2">Canal</th>
-              <th className="px-3 py-2">Partenaire</th>
-              <th className="px-3 py-2">Date</th>
-              <th className="px-3 py-2">Statut</th>
-            </tr>
-          </thead>
-          <tbody>
+      <div className="rounded-lg border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Référence</TableHead>
+              <TableHead className="text-right">Montant</TableHead>
+              <TableHead>Canal</TableHead>
+              <TableHead>Partenaire</TableHead>
+              <TableHead>Date</TableHead>
+              <TableHead>Statut</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {items.map((t) => (
-              <tr key={t.id} className="border-t border-neutral-800">
-                <td className="px-3 py-2 font-mono text-xs">{t.externalRef}</td>
-                <td className="px-3 py-2">{formatFcfa(t.amount)}</td>
-                <td className="px-3 py-2">{t.channel?.name ?? '—'}</td>
-                <td className="px-3 py-2">{t.partner?.name ?? '—'}</td>
-                <td className="px-3 py-2 text-neutral-400">
+              <TableRow key={t.id}>
+                <TableCell className="font-mono text-xs">{t.externalRef}</TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {formatFcfa(t.amount)}
+                </TableCell>
+                <TableCell>{t.channel?.name ?? '—'}</TableCell>
+                <TableCell>{t.partner?.name ?? '—'}</TableCell>
+                <TableCell className="text-muted-foreground">
                   {formatDate(t.transactionDate)}
-                </td>
-                <td className="px-3 py-2">
-                  <ReconStatusBadge status={t.reconciliationStatus} />
-                </td>
-              </tr>
+                </TableCell>
+                <TableCell>
+                  <ReconBadge status={t.reconciliationStatus} />
+                </TableCell>
+              </TableRow>
             ))}
             {items.length === 0 && !loading && (
-              <tr>
-                <td colSpan={6} className="px-3 py-6 text-center text-neutral-500">
+              <TableRow>
+                <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
                   Aucune transaction.
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             )}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </div>
 
-      {/* Pagination */}
-      <div className="flex items-center justify-between text-sm text-neutral-400">
-        <span>
-          {total} transaction(s){loading ? ' — chargement…' : ''}
+      <div className="flex items-center justify-between text-sm text-muted-foreground">
+        <span className="tabular-nums">
+          {total.toLocaleString('fr-FR')} transaction(s)
+          {loading ? ' · chargement…' : ''}
         </span>
         <div className="flex items-center gap-2">
-          <button
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => setPage((p) => Math.max(0, p - 1))}
             disabled={page === 0}
-            className="rounded border border-neutral-700 px-2 py-1 disabled:opacity-40"
           >
             Précédent
-          </button>
-          <span>
-            Page {page + 1} / {maxPage + 1}
+          </Button>
+          <span className="tabular-nums">
+            {page + 1} / {maxPage + 1}
           </span>
-          <button
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => setPage((p) => Math.min(maxPage, p + 1))}
             disabled={page >= maxPage}
-            className="rounded border border-neutral-700 px-2 py-1 disabled:opacity-40"
           >
             Suivant
-          </button>
+          </Button>
         </div>
       </div>
     </div>

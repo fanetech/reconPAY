@@ -2,6 +2,8 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { Play, Loader2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 
 export function RunReconciliationButton() {
   const router = useRouter();
@@ -14,10 +16,9 @@ export function RunReconciliationButton() {
     try {
       const res = await fetch('/api/reconciliation/run', { method: 'POST' });
       if (!res.ok) throw new Error('Échec de la réconciliation');
-      // Rafraîchit les Server Components (session, stats, tableaux).
       router.refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erreur inconnue');
+      setError(e instanceof Error ? e.message : 'Erreur');
     } finally {
       setLoading(false);
     }
@@ -25,14 +26,15 @@ export function RunReconciliationButton() {
 
   return (
     <div className="flex items-center gap-3">
-      <button
-        onClick={run}
-        disabled={loading}
-        className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        {loading ? 'Réconciliation en cours…' : 'Lancer la réconciliation'}
-      </button>
-      {error && <span className="text-sm text-red-400">{error}</span>}
+      {error && <span className="text-sm text-destructive">{error}</span>}
+      <Button onClick={run} disabled={loading}>
+        {loading ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : (
+          <Play className="h-4 w-4" />
+        )}
+        {loading ? 'En cours…' : 'Lancer la réconciliation'}
+      </Button>
     </div>
   );
 }

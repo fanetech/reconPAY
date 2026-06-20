@@ -109,6 +109,10 @@ Détail des jalons dans [`CLAUDE.md`](./CLAUDE.md) (§9). Déploiement :
 | `/discrepancies` | tous (traitement: analyste/superviseur) | Workflow des écarts, validation superviseur |
 | `/alerts` | tous (qualif: analyste/superviseur) | Alertes IA triées par criticité |
 | `/audit` | superviseur/admin | Piste d'audit |
+| `/admin` | admin | Gestion utilisateurs/rôles + paramétrage des règles (RuleConfig) |
+
+> Interface refondue avec **shadcn/ui** (Radix + Tailwind), navigation à sidebar,
+> thème sombre/clair commutable.
 
 Comptes de test (mot de passe `Password123!`) : `analyst@`, `supervisor@`,
 `admin@demo.local`.

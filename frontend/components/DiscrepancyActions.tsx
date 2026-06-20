@@ -2,6 +2,15 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { Check, X, ArrowUpCircle, Wrench } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import type { Role } from '@/lib/auth';
 
 const TYPES = [
@@ -44,75 +53,78 @@ export function DiscrepancyActions({
     }
   }
 
-  const btn =
-    'rounded border border-neutral-700 px-2 py-1 text-xs transition hover:bg-neutral-800 disabled:opacity-40';
-
   if (!canProcess) {
-    return <span className="text-xs text-neutral-500">Lecture seule</span>;
+    return <span className="text-xs text-muted-foreground">Lecture seule</span>;
+  }
+
+  if (status === 'TO_ADJUST' && canValidate) {
+    return (
+      <div className="flex gap-1.5">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={() => call('validate', { approve: true }, 'POST')}
+          className="text-success"
+        >
+          <Check className="h-3.5 w-3.5" /> Valider
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={() => call('validate', { approve: false }, 'POST')}
+          className="text-destructive"
+        >
+          <X className="h-3.5 w-3.5" /> Rejeter
+        </Button>
+      </div>
+    );
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-1">
-      {status === 'TO_ADJUST' && canValidate ? (
-        <>
-          <button
-            disabled={busy}
-            onClick={() => call('validate', { approve: true }, 'POST')}
-            className={btn + ' border-green-700 text-green-400'}
-          >
-            Valider
-          </button>
-          <button
-            disabled={busy}
-            onClick={() => call('validate', { approve: false }, 'POST')}
-            className={btn + ' border-red-700 text-red-400'}
-          >
-            Rejeter
-          </button>
-        </>
-      ) : (
-        <>
-          <select
-            value={type}
-            onChange={(e) => setType(e.target.value)}
-            className="rounded border border-neutral-700 bg-neutral-900 px-1 py-1 text-xs"
-          >
-            {TYPES.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-          <button
-            disabled={busy}
-            onClick={() => call('qualify', { type })}
-            className={btn}
-          >
-            Qualifier
-          </button>
-          <button
-            disabled={busy}
-            onClick={() => call('resolve', { status: 'RESOLVED' })}
-            className={btn + ' border-green-700 text-green-400'}
-          >
-            Résoudre
-          </button>
-          <button
-            disabled={busy}
-            onClick={() => call('resolve', { status: 'TO_ADJUST' })}
-            className={btn + ' border-amber-700 text-amber-400'}
-          >
-            → Ajustement
-          </button>
-          <button
-            disabled={busy}
-            onClick={() => call('escalate', {}, 'POST')}
-            className={btn}
-          >
-            Escalader
-          </button>
-        </>
-      )}
+    <div className="flex flex-wrap items-center gap-1.5">
+      <Select value={type} onValueChange={setType}>
+        <SelectTrigger className="h-8 w-32 text-xs">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {TYPES.map((t) => (
+            <SelectItem key={t} value={t} className="text-xs">
+              {t}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Button size="sm" variant="secondary" disabled={busy} onClick={() => call('qualify', { type })}>
+        Qualifier
+      </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={busy}
+        onClick={() => call('resolve', { status: 'RESOLVED' })}
+        className="text-success"
+      >
+        <Check className="h-3.5 w-3.5" /> Résoudre
+      </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={busy}
+        onClick={() => call('resolve', { status: 'TO_ADJUST' })}
+        className="text-warning"
+      >
+        <Wrench className="h-3.5 w-3.5" /> Ajustement
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={busy}
+        onClick={() => call('escalate', {}, 'POST')}
+      >
+        <ArrowUpCircle className="h-3.5 w-3.5" /> Escalader
+      </Button>
     </div>
   );
 }
