@@ -14,6 +14,7 @@ import {
   Moon,
   Sun,
   ShieldCheck,
+  UploadCloud,
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { cn } from '@/lib/utils';
@@ -29,6 +30,12 @@ interface NavItem {
 
 const NAV: NavItem[] = [
   { href: '/dashboard', label: 'Tableau de bord', icon: LayoutDashboard },
+  {
+    href: '/import',
+    label: 'Import',
+    icon: UploadCloud,
+    roles: ['ANALYST', 'SUPERVISOR'],
+  },
   { href: '/reconciliation', label: 'Réconciliation', icon: Scale },
   { href: '/discrepancies', label: 'Écarts', icon: AlertTriangle },
   { href: '/alerts', label: 'Alertes', icon: Bell },
