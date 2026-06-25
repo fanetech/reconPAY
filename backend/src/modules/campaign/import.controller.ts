@@ -1,0 +1,83 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { Role } from '@prisma/client';
+import { ImportService } from './import.service';
+import { CreateSourceDto, ColumnMapping } from './dto/source.dto';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { Audit } from '../../common/decorators/audit.decorator';
+
+@Controller('campaigns/:campaignId')
+export class ImportController {
+  constructor(private readonly service: ImportService) {}
+
+  @Get('sources')
+  listSources(@Param('campaignId') campaignId: string) {
+    return this.service.listSources(campaignId);
+  }
+
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('CAMPAIGN_ADD_SOURCE', 'DataSource')
+  @Post('sources')
+  createSource(
+    @Param('campaignId') campaignId: string,
+    @Body() dto: CreateSourceDto,
+  ) {
+    return this.service.createSource(campaignId, dto);
+  }
+
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('CAMPAIGN_UPLOAD', 'ImportBatch')
+  @Post('sources/:sourceId/upload')
+  @UseInterceptors(FileInterceptor('file'))
+  upload(
+    @Param('campaignId') campaignId: string,
+    @Param('sourceId') sourceId: string,
+    @UploadedFile() file: Express.Multer.File,
+    @Body('mapping') mappingRaw?: string,
+  ) {
+    if (!file) throw new BadRequestException('Fichier CSV/Excel manquant.');
+    let mapping: ColumnMapping | undefined;
+    if (mappingRaw) {
+      try {
+        mapping = JSON.parse(mappingRaw);
+      } catch {
+        throw new BadRequestException('mapping JSON invalide.');
+      }
+    }
+    return this.service.upload(campaignId, sourceId, file, mapping);
+  }
+
+  @Get('batches/:batchId/preview')
+  preview(
+    @Param('campaignId') campaignId: string,
+    @Param('batchId') batchId: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.service.preview(campaignId, batchId, limit ? Number(limit) : 50);
+  }
+
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('CAMPAIGN_COMMIT_BATCH', 'ImportBatch')
+  @Post('batches/:batchId/commit')
+  commit(
+    @Param('campaignId') campaignId: string,
+    @Param('batchId') batchId: string,
+  ) {
+    return this.service.commit(campaignId, batchId);
+  }
+
+  @Get('entries/summary')
+  entriesSummary(@Param('campaignId') campaignId: string) {
+    return this.service.listEntries(campaignId);
+  }
+}

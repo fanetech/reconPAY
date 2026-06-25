@@ -12,16 +12,19 @@ const BACKEND_URL =
  */
 async function proxy(req: NextRequest, path: string[]): Promise<NextResponse> {
   const target = `${BACKEND_URL}/api/${path.join('/')}${req.nextUrl.search}`;
-  const init: RequestInit = {
-    method: req.method,
-    headers: {
-      cookie: req.headers.get('cookie') ?? '',
-      'Content-Type': 'application/json',
-    },
-    cache: 'no-store',
+  const contentType = req.headers.get('content-type') ?? '';
+  const isMultipart = contentType.includes('multipart/form-data');
+
+  const headers: Record<string, string> = {
+    cookie: req.headers.get('cookie') ?? '',
   };
+  // Pour le JSON on fixe le Content-Type ; pour le multipart on laisse fetch
+  // recalculer le boundary à partir du FormData (sinon parsing serveur cassé).
+  if (!isMultipart) headers['Content-Type'] = 'application/json';
+
+  const init: RequestInit = { method: req.method, headers, cache: 'no-store' };
   if (req.method !== 'GET' && req.method !== 'HEAD') {
-    init.body = await req.text();
+    init.body = isMultipart ? await req.formData() : await req.text();
   }
 
   try {
