@@ -439,6 +439,8 @@ reconciliation-platform/
 - 2026-06-19 (J5) — Déploiement : `docker-compose.prod.yml` (override) masque postgres/redis/ai-service de l'hôte, `NODE_ENV=production`, `restart: always`. Doc dans `infra/DEPLOYMENT.md`, jeu de démo `infra/seed-demo.sh`.
 - 2026-06-19 (Post-J5/UI) — Refonte du front avec **shadcn/ui** (Radix + Tailwind tokens HSL, mode sombre par défaut + clair). Layout à sidebar (`AppShell` + `AppSidebar`), composants `components/ui/*`, badges sémantiques. Les 6 pages + login refondues.
 - 2026-06-19 (Post-J5/Admin) — Module **admin** (F6, réservé ADMIN §7) : CRUD utilisateurs (argon2, désactivation sans suppression pour préserver l'audit) + édition des `RuleConfig` (ENF-15). Écran front `/admin` (gestion users + règles), actions auditées.
+- 2026-06-25 (Refonte/Campagnes — branche `refonte/campagnes`) — Refonte vers un modèle **piloté par campagne** (cf. `docs/CONCEPTION-CAMPAGNES.md`). Canevas pivot `LedgerEntry` (side LEFT/RIGHT), sources configurables (CSV/Excel/SQL/API), staging avant chargement, 4 types de réconciliation, règles paramétrables par campagne, IA enrichie. Livraison en 6 lots.
+- 2026-06-25 (Lot 1) — Schéma campagnes (Campaign+rules, DataSource, ImportBatch, LedgerEntry, MatchRun, MatchResult, CampaignDiscrepancy) + migration `campaigns`. Module `campaign` (CRUD + règles par défaut selon le type + édition à tout moment). Front : liste `/campaigns`, création (type→règles), détail à onglets, éditeur de règles. Ancien modèle (Transaction/Settlement) conservé temporairement, retiré au Lot 3.
 
 ---
 

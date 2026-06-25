@@ -15,6 +15,7 @@ import {
   Sun,
   ShieldCheck,
   UploadCloud,
+  FolderKanban,
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { cn } from '@/lib/utils';
@@ -30,9 +31,10 @@ interface NavItem {
 
 const NAV: NavItem[] = [
   { href: '/dashboard', label: 'Tableau de bord', icon: LayoutDashboard },
+  { href: '/campaigns', label: 'Campagnes', icon: FolderKanban },
   {
     href: '/import',
-    label: 'Import',
+    label: 'Import (simple)',
     icon: UploadCloud,
     roles: ['ANALYST', 'SUPERVISOR'],
   },

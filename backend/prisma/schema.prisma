@@ -78,6 +78,63 @@ enum AlertStatus {
   WATCHING
 }
 
+// ── Refonte par campagnes (cf. docs/CONCEPTION-CAMPAGNES.md) ──
+
+enum CampaignType {
+  TRANSACTION_SETTLEMENT
+  TRANSACTION_PAYMENT
+  EXTERNAL_VALIDATION
+  VALIDATION_EXPORT
+}
+
+enum CampaignStatus {
+  DRAFT
+  IMPORTING
+  READY
+  RUNNING
+  REVIEW
+  CLOSED
+}
+
+enum SourceKind {
+  CSV
+  EXCEL
+  SQL
+  API
+}
+
+enum LedgerSide {
+  LEFT
+  RIGHT
+}
+
+enum LedgerStatus {
+  STAGED
+  LOADED
+  MATCHED
+  UNMATCHED
+  DISCREPANCY
+}
+
+enum ImportStatus {
+  STAGED
+  COMMITTED
+  REJECTED
+}
+
+enum MatchMode {
+  GLOBAL
+  BATCH
+  MANUAL
+}
+
+enum MatchMethod {
+  EXACT
+  TOLERANCE
+  FUZZY_AI
+  MANUAL
+}
+
 // ────────────────────────────── Modèles ──────────────────────────────
 
 model User {
@@ -278,4 +335,170 @@ model AuditLog {
   @@index([timestamp])
   @@index([entityType, entityId])
   @@index([userId])
+}
+
+// ── Entités campagne (refonte) ──
+
+// Unité de travail : tout se rattache à une campagne (sources, imports,
+// registre, runs, écarts, export). Les règles de rapprochement sont portées
+// par la campagne (paramétrables, modifiables à tout moment, lues par l'IA).
+model Campaign {
+  id          String         @id @default(uuid())
+  name        String
+  type        CampaignType
+  category    String? // catégorisation libre (ex. canal, type d'opération)
+  status      CampaignStatus @default(DRAFT)
+  periodStart DateTime?
+  periodEnd   DateTime?
+  rules       Json // règles de réconciliation (par défaut selon le type)
+  stats       Json? // dernières statistiques agrégées
+  createdBy   String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  sources      DataSource[]
+  importBatches ImportBatch[]
+  entries      LedgerEntry[]
+  runs         MatchRun[]
+  matchResults MatchResult[]
+  discrepancies CampaignDiscrepancy[]
+
+  @@index([type])
+  @@index([status])
+  @@index([createdAt])
+}
+
+// Source de données d'une campagne, rattachée à un côté (LEFT/RIGHT).
+model DataSource {
+  id            String     @id @default(uuid())
+  campaignId    String
+  kind          SourceKind
+  side          LedgerSide
+  label         String
+  config        Json // upload/connexion (credentials chiffrés pour SQL/API)
+  columnMapping Json? // mapping colonne source -> champ canevas
+  createdAt     DateTime   @default(now())
+
+  campaign      Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  importBatches ImportBatch[]
+  entries       LedgerEntry[]
+
+  @@index([campaignId])
+}
+
+// Lot d'import : zone de transit avant chargement définitif.
+model ImportBatch {
+  id         String       @id @default(uuid())
+  campaignId String
+  sourceId   String
+  status     ImportStatus @default(STAGED)
+  rowCount   Int          @default(0)
+  errorCount Int          @default(0)
+  report     Json? // rapport de validation/normalisation
+  createdAt  DateTime     @default(now())
+
+  campaign Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  source   DataSource    @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  entries  LedgerEntry[]
+
+  @@index([campaignId])
+  @@index([sourceId])
+}
+
+// Le canevas : ligne de registre normalisée (format pivot universel).
+model LedgerEntry {
+  id           String       @id @default(uuid())
+  campaignId   String
+  sourceId     String
+  importBatchId String?
+  side         LedgerSide
+  externalRef  String
+  matchingKey  String // clé de rapprochement normalisée
+  amount       BigInt // FCFA, entier
+  currency     String       @default("XOF")
+  valueDate    DateTime
+  category     String?
+  counterparty String?
+  label        String?
+  status       LedgerStatus @default(STAGED)
+  rawData      Json // ligne source brute (traçabilité)
+  aiCategory   String? // catégorie suggérée par l'IA
+  aiRiskScore  Float? // score de risque IA
+  createdAt    DateTime     @default(now())
+
+  campaign    Campaign     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  source      DataSource   @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  importBatch ImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+
+  leftMatches  MatchResult[] @relation("LeftEntry")
+  rightMatches MatchResult[] @relation("RightEntry")
+
+  @@index([campaignId, side, status])
+  @@index([campaignId, category])
+  @@index([matchingKey])
+}
+
+// Exécution d'un rapprochement (global / batch / manuel) — traçable.
+model MatchRun {
+  id              String    @id @default(uuid())
+  campaignId      String
+  mode            MatchMode
+  scope           Json? // critères du batch (catégorie, période, sélection)
+  rulesSnapshot   Json // règles utilisées au moment du run
+  matchedCount    Int       @default(0)
+  discrepancyCount Int      @default(0)
+  autoMatchRate   Float     @default(0)
+  triggeredBy     String?
+  startedAt       DateTime  @default(now())
+  finishedAt      DateTime?
+
+  campaign Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  results  MatchResult[]
+
+  @@index([campaignId])
+  @@index([startedAt])
+}
+
+// Résultat d'appariement entre une entrée LEFT et une entrée RIGHT.
+model MatchResult {
+  id           String      @id @default(uuid())
+  campaignId   String
+  runId        String?
+  leftEntryId  String?
+  rightEntryId String?
+  method       MatchMethod
+  score        Float       @default(1)
+  createdAt    DateTime    @default(now())
+
+  campaign   Campaign     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  run        MatchRun?    @relation(fields: [runId], references: [id], onDelete: SetNull)
+  leftEntry  LedgerEntry? @relation("LeftEntry", fields: [leftEntryId], references: [id], onDelete: SetNull)
+  rightEntry LedgerEntry? @relation("RightEntry", fields: [rightEntryId], references: [id], onDelete: SetNull)
+
+  @@index([campaignId])
+  @@index([runId])
+}
+
+// Écart rattaché à une campagne (workflow de traitement, réutilise la logique J3).
+model CampaignDiscrepancy {
+  id           String            @id @default(uuid())
+  campaignId   String
+  leftEntryId  String?
+  rightEntryId String?
+  type         DiscrepancyType
+  status       DiscrepancyStatus @default(OPEN)
+  suggestedType DiscrepancyType?
+  amountGap    BigInt?
+  assignedTo   String?
+  resolvedBy   String?
+  validatedBy  String?
+  comment      String?
+  aiSuggestion Json? // correction suggérée par l'IA
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, status])
+  @@index([type])
 }

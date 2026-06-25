@@ -1,0 +1,91 @@
+import Link from 'next/link';
+import { cookies } from 'next/headers';
+import { notFound } from 'next/navigation';
+import { AppShell, PageHeader } from '@/components/app-shell';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent } from '@/components/ui/card';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { RulesEditor } from '@/components/campaign/RulesEditor';
+import {
+  CAMPAIGN_STATUS_LABEL,
+  CAMPAIGN_TYPE_LABEL,
+  type Campaign,
+} from '@/lib/campaign';
+
+export const dynamic = 'force-dynamic';
+
+const BACKEND_URL =
+  process.env.BACKEND_INTERNAL_URL ?? 'http://localhost:3001';
+
+function Soon({ lot }: { lot: string }) {
+  return (
+    <Card>
+      <CardContent className="py-12 text-center text-sm text-muted-foreground">
+        Disponible au {lot}.
+      </CardContent>
+    </Card>
+  );
+}
+
+export default async function CampaignDetailPage({
+  params,
+}: {
+  params: { id: string };
+}) {
+  const res = await fetch(`${BACKEND_URL}/api/campaigns/${params.id}`, {
+    headers: { cookie: cookies().toString() },
+    cache: 'no-store',
+  });
+  if (!res.ok) notFound();
+  const c: Campaign & {
+    _count?: { entries: number; discrepancies: number; runs: number };
+  } = await res.json();
+
+  return (
+    <AppShell>
+      <PageHeader
+        title={c.name}
+        description={CAMPAIGN_TYPE_LABEL[c.type]}
+        actions={
+          <Link href="/campaigns" className="text-sm text-muted-foreground hover:text-foreground">
+            ← Toutes les campagnes
+          </Link>
+        }
+      />
+
+      <div className="space-y-6 p-8">
+        <div className="flex flex-wrap gap-2">
+          <Badge variant="secondary">{CAMPAIGN_TYPE_LABEL[c.type]}</Badge>
+          <Badge variant="outline">{CAMPAIGN_STATUS_LABEL[c.status]}</Badge>
+          {c.category && <Badge variant="muted">{c.category}</Badge>}
+        </div>
+
+        <Tabs defaultValue="rules">
+          <TabsList>
+            <TabsTrigger value="sources">Sources</TabsTrigger>
+            <TabsTrigger value="import">Import</TabsTrigger>
+            <TabsTrigger value="match">Rapprochement</TabsTrigger>
+            <TabsTrigger value="discrepancies">Écarts</TabsTrigger>
+            <TabsTrigger value="rules">Règles</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="sources">
+            <Soon lot="Lot 2 (sources & import)" />
+          </TabsContent>
+          <TabsContent value="import">
+            <Soon lot="Lot 2 (sources & import)" />
+          </TabsContent>
+          <TabsContent value="match">
+            <Soon lot="Lot 3 (moteur de rapprochement)" />
+          </TabsContent>
+          <TabsContent value="discrepancies">
+            <Soon lot="Lot 3 (moteur de rapprochement)" />
+          </TabsContent>
+          <TabsContent value="rules">
+            <RulesEditor campaignId={c.id} rules={c.rules} />
+          </TabsContent>
+        </Tabs>
+      </div>
+    </AppShell>
+  );
+}
