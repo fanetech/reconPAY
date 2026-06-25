@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RulesEditor } from '@/components/campaign/RulesEditor';
 import { ImportManager } from '@/components/campaign/ImportManager';
 import { MatchManager } from '@/components/campaign/MatchManager';
+import { ValidationExport } from '@/components/campaign/ValidationExport';
 import {
   CAMPAIGN_STATUS_LABEL,
   CAMPAIGN_TYPE_LABEL,
@@ -78,7 +79,14 @@ export default async function CampaignDetailPage({
             <ImportManager campaignId={c.id} />
           </TabsContent>
           <TabsContent value="match">
-            <MatchManager campaignId={c.id} />
+            {c.type === 'VALIDATION_EXPORT' ? (
+              <div className="space-y-6">
+                <ValidationExport campaignId={c.id} />
+                <MatchManager campaignId={c.id} />
+              </div>
+            ) : (
+              <MatchManager campaignId={c.id} />
+            )}
           </TabsContent>
           <TabsContent value="discrepancies">
             <MatchManager campaignId={c.id} />

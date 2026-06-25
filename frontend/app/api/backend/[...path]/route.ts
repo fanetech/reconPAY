@@ -29,6 +29,19 @@ async function proxy(req: NextRequest, path: string[]): Promise<NextResponse> {
 
   try {
     const res = await fetch(target, init);
+    const resType = res.headers.get('content-type') ?? '';
+    // Réponses non-JSON (CSV, xlsx, pdf…) : relayer le flux brut tel quel.
+    if (!resType.includes('application/json')) {
+      const buf = await res.arrayBuffer();
+      return new NextResponse(buf, {
+        status: res.status,
+        headers: {
+          'Content-Type': resType || 'application/octet-stream',
+          'Content-Disposition':
+            res.headers.get('content-disposition') ?? 'inline',
+        },
+      });
+    }
     const text = await res.text();
     const data = text ? JSON.parse(text) : {};
     return NextResponse.json(data, { status: res.status });

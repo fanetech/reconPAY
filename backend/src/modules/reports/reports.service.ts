@@ -37,19 +37,23 @@ export class ReportsService {
     const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
     const range = { gte: start, lt: end };
 
+    // Agrégation sur le canevas (LedgerEntry LEFT) par date de valeur.
+    const baseWhere = { side: 'LEFT' as const, valueDate: range };
     const [total, matched, discrepancy, agg, discByType] = await Promise.all([
-      this.prisma.transaction.count({ where: { transactionDate: range } }),
-      this.prisma.transaction.count({
-        where: { transactionDate: range, reconciliationStatus: 'MATCHED' },
+      this.prisma.ledgerEntry.count({
+        where: { ...baseWhere, status: { not: 'STAGED' } },
       }),
-      this.prisma.transaction.count({
-        where: { transactionDate: range, reconciliationStatus: 'DISCREPANCY' },
+      this.prisma.ledgerEntry.count({
+        where: { ...baseWhere, status: 'MATCHED' },
       }),
-      this.prisma.transaction.aggregate({
-        where: { transactionDate: range },
+      this.prisma.ledgerEntry.count({
+        where: { ...baseWhere, status: 'DISCREPANCY' },
+      }),
+      this.prisma.ledgerEntry.aggregate({
+        where: { ...baseWhere, status: { not: 'STAGED' } },
         _sum: { amount: true },
       }),
-      this.prisma.discrepancy.groupBy({ by: ['type'], _count: true }),
+      this.prisma.campaignDiscrepancy.groupBy({ by: ['type'], _count: true }),
     ]);
 
     return {

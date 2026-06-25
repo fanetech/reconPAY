@@ -35,27 +35,26 @@ export class AnomalyService {
     return { created };
   }
 
+  // Détection « canal » → par catégorie du canevas (LedgerEntry.category).
   private async detectChannels(): Promise<number> {
-    const channels = await this.prisma.channel.findMany({
-      where: { isActive: true },
-      select: { id: true, code: true },
+    const cats = await this.prisma.ledgerEntry.findMany({
+      where: { category: { not: null }, status: { not: 'STAGED' } },
+      distinct: ['category'],
+      select: { category: true },
     });
     let created = 0;
 
-    for (const channel of channels) {
-      const series = await this.hourlyVolumeSeries(channel.id);
+    for (const { category } of cats) {
+      if (!category) continue;
+      const series = await this.hourlyVolumeSeries(category);
       if (series.length < 5) continue;
 
-      const result = await this.ai.detectChannel(
-        channel.code,
-        'volume',
-        series,
-      );
+      const result = await this.ai.detectChannel(category, 'volume', series);
       if (!result || !result.is_anomaly) continue;
 
       await this.createAlert({
         scope: AlertScope.CHANNEL,
-        targetId: channel.id,
+        targetId: category,
         metric: result.metric,
         severity: this.mapSeverity(result.severity),
         score: result.score,
@@ -74,31 +73,34 @@ export class AnomalyService {
     return created;
   }
 
+  // Détection « marchand » → par contrepartie du canevas (LedgerEntry.counterparty).
   private async detectMerchants(): Promise<number> {
-    const merchants = await this.prisma.merchant.findMany({
-      where: { isActive: true },
-      select: { id: true, externalId: true },
+    const parties = await this.prisma.ledgerEntry.findMany({
+      where: { counterparty: { not: null }, status: { not: 'STAGED' } },
+      distinct: ['counterparty'],
+      select: { counterparty: true },
     });
     let created = 0;
 
-    for (const m of merchants) {
-      const features = await this.merchantFeatures(m.id);
+    for (const { counterparty } of parties) {
+      if (!counterparty) continue;
+      const features = await this.merchantFeatures(counterparty);
       if (!features) continue;
 
       const result = await this.ai.detectMerchant({
-        merchant_id: m.externalId,
+        merchant_id: counterparty,
         ...features,
       });
       if (!result || !result.is_anomaly) continue;
 
       await this.createAlert({
         scope: AlertScope.MERCHANT,
-        targetId: m.id,
+        targetId: counterparty,
         metric: 'profile',
         severity: this.mapSeverity(result.severity),
         score: result.score,
         context: {
-          merchantExternalId: m.externalId,
+          merchantExternalId: counterparty,
           features,
           explanation: result.explanation,
         },
@@ -108,14 +110,14 @@ export class AnomalyService {
     return created;
   }
 
-  /** Série de volume horaire (toutes dates confondues) pour un canal. */
-  private async hourlyVolumeSeries(channelId: string): Promise<ChannelPoint[]> {
+  /** Série de volume horaire pour une catégorie (canevas). */
+  private async hourlyVolumeSeries(category: string): Promise<ChannelPoint[]> {
     const rows = await this.prisma.$queryRaw<
       Array<{ bucket: Date; count: bigint }>
     >(Prisma.sql`
-      SELECT date_trunc('hour', "transactionDate") AS bucket, COUNT(*)::bigint AS count
-      FROM "Transaction"
-      WHERE "channelId" = ${channelId}
+      SELECT date_trunc('hour', "valueDate") AS bucket, COUNT(*)::bigint AS count
+      FROM "LedgerEntry"
+      WHERE "category" = ${category} AND "status" <> 'STAGED'
       GROUP BY bucket
       ORDER BY bucket ASC
     `);
@@ -125,26 +127,22 @@ export class AnomalyService {
     }));
   }
 
-  /** Features agrégées d'un marchand pour l'Isolation Forest. */
-  private async merchantFeatures(merchantId: string): Promise<{
+  /** Features agrégées d'une contrepartie pour l'Isolation Forest. */
+  private async merchantFeatures(counterparty: string): Promise<{
     volume: number;
     avg_amount: number;
     distinct_customers: number;
     night_ratio: number;
   } | null> {
     const rows = await this.prisma.$queryRaw<
-      Array<{
-        volume: bigint;
-        avg_amount: number | null;
-        night: bigint;
-      }>
+      Array<{ volume: bigint; avg_amount: number | null; night: bigint }>
     >(Prisma.sql`
       SELECT
         COUNT(*)::bigint AS volume,
         AVG("amount")::float AS avg_amount,
-        COUNT(*) FILTER (WHERE EXTRACT(HOUR FROM "transactionDate") < 6)::bigint AS night
-      FROM "Transaction"
-      WHERE "merchantId" = ${merchantId}
+        COUNT(*) FILTER (WHERE EXTRACT(HOUR FROM "valueDate") < 6)::bigint AS night
+      FROM "LedgerEntry"
+      WHERE "counterparty" = ${counterparty} AND "status" <> 'STAGED'
     `);
     const r = rows[0];
     if (!r || Number(r.volume) === 0) return null;
@@ -152,7 +150,7 @@ export class AnomalyService {
     return {
       volume,
       avg_amount: r.avg_amount ?? 0,
-      distinct_customers: volume, // proxy en l'absence d'identifiant client
+      distinct_customers: volume,
       night_ratio: volume > 0 ? Number(r.night) / volume : 0,
     };
   }

@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Res,
+} from '@nestjs/common';
+import { Response } from 'express';
 import { MatchMode, Role } from '@prisma/client';
 import { MatchService, RunScope } from './match.service';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -43,5 +51,31 @@ export class MatchController {
   @Get('stats')
   stats(@Param('campaignId') campaignId: string) {
     return this.service.stats(campaignId);
+  }
+
+  // Validation (type VALIDATION_EXPORT).
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('CAMPAIGN_VALIDATE', 'Campaign')
+  @Post('validate')
+  validate(
+    @Param('campaignId') campaignId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.validate(campaignId, user.userId);
+  }
+
+  // Export de la liste validée (CSV).
+  @Audit('CAMPAIGN_EXPORT', 'Campaign')
+  @Get('export.csv')
+  async exportCsv(
+    @Param('campaignId') campaignId: string,
+    @Res() res: Response,
+  ) {
+    const csv = await this.service.exportValidated(campaignId);
+    res.set({
+      'Content-Type': 'text/csv',
+      'Content-Disposition': 'attachment; filename="liste-validee.csv"',
+    });
+    res.send(csv);
   }
 }

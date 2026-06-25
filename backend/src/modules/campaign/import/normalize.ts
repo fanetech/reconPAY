@@ -4,7 +4,7 @@ import {
   parseCsv,
   parseAmountToFcfa,
   parseFlexibleDate,
-} from '../../ingestion/parsing/csv.util';
+} from '../parsing/csv.util';
 import { ColumnMapping } from '../dto/source.dto';
 
 export interface RawRow {

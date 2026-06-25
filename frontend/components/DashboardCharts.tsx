@@ -12,30 +12,25 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import {
-  ArrowLeftRight,
-  CheckCircle2,
-  Clock,
-  TriangleAlert,
-} from 'lucide-react';
+import { FolderKanban, CheckCircle2, TriangleAlert, Bell } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatFcfa, formatPercent } from '@/lib/format';
 
 interface DashboardData {
   generatedAt: string;
   totals: {
-    transactions: number;
+    campaigns: number;
+    entries: number;
     matched: number;
-    pending: number;
     discrepancy: number;
     matchRate: number;
   };
-  volumeByChannel: Array<{ channel: string; count: number; amount: string }>;
+  volumeByCategory: Array<{ category: string; count: number; amount: string }>;
   openDiscrepancies: number;
   discrepancyByType: Array<{ type: string; count: number }>;
   activeAlerts: number;
   alertsBySeverity: Array<{ severity: string; count: number }>;
-  channelHealth: Array<{ channel: string; status: string }>;
+  campaignsByStatus: Array<{ status: string; count: number }>;
 }
 
 const SEV_COLORS: Record<string, string> = {
@@ -43,7 +38,6 @@ const SEV_COLORS: Record<string, string> = {
   WARNING: 'hsl(var(--warning))',
   INFO: 'hsl(var(--muted-foreground))',
 };
-
 const SEV_LABEL: Record<string, string> = {
   CRITICAL: 'Critique',
   WARNING: 'Avertissement',
@@ -64,9 +58,7 @@ function Kpi({
   return (
     <Card>
       <CardContent className="flex items-center gap-4 p-5">
-        <div
-          className={`flex h-11 w-11 items-center justify-center rounded-lg ${tone}`}
-        >
+        <div className={`flex h-11 w-11 items-center justify-center rounded-lg ${tone}`}>
           <Icon className="h-5 w-5" />
         </div>
         <div>
@@ -86,9 +78,7 @@ export function DashboardCharts() {
 
   async function load() {
     try {
-      const res = await fetch('/api/backend/dashboard/summary', {
-        cache: 'no-store',
-      });
+      const res = await fetch('/api/backend/dashboard/summary', { cache: 'no-store' });
       if (!res.ok) return setError(true);
       setData(await res.json());
       setError(false);
@@ -99,18 +89,12 @@ export function DashboardCharts() {
 
   useEffect(() => {
     void load();
-    const t = setInterval(load, 60_000); // ENF-03
+    const t = setInterval(load, 60_000);
     return () => clearInterval(t);
   }, []);
 
-  if (error) {
-    return (
-      <p className="text-sm text-destructive">Tableau de bord indisponible.</p>
-    );
-  }
-  if (!data) {
-    return <p className="text-sm text-muted-foreground">Chargement…</p>;
-  }
+  if (error) return <p className="text-sm text-destructive">Tableau de bord indisponible.</p>;
+  if (!data) return <p className="text-sm text-muted-foreground">Chargement…</p>;
 
   const sevData = data.alertsBySeverity.map((s) => ({
     ...s,
@@ -120,69 +104,35 @@ export function DashboardCharts() {
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi
-          label="Transactions"
-          value={data.totals.transactions.toLocaleString('fr-FR')}
-          icon={ArrowLeftRight}
-          tone="bg-primary/15 text-primary"
-        />
-        <Kpi
-          label="Taux de matching"
-          value={formatPercent(data.totals.matchRate)}
-          icon={CheckCircle2}
-          tone="bg-success/15 text-success"
-        />
-        <Kpi
-          label="Écarts ouverts"
-          value={data.openDiscrepancies}
-          icon={TriangleAlert}
-          tone="bg-warning/15 text-warning"
-        />
-        <Kpi
-          label="Alertes actives"
-          value={data.activeAlerts}
-          icon={Clock}
-          tone="bg-destructive/15 text-destructive"
-        />
+        <Kpi label="Campagnes" value={data.totals.campaigns} icon={FolderKanban} tone="bg-primary/15 text-primary" />
+        <Kpi label="Taux de matching" value={formatPercent(data.totals.matchRate)} icon={CheckCircle2} tone="bg-success/15 text-success" />
+        <Kpi label="Écarts ouverts" value={data.openDiscrepancies} icon={TriangleAlert} tone="bg-warning/15 text-warning" />
+        <Kpi label="Alertes actives" value={data.activeAlerts} icon={Bell} tone="bg-destructive/15 text-destructive" />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle className="text-base">Volume par canal</CardTitle>
+            <CardTitle className="text-base">Volume par catégorie</CardTitle>
           </CardHeader>
           <CardContent>
-            <ResponsiveContainer width="100%" height={260}>
-              <BarChart data={data.volumeByChannel}>
-                <XAxis
-                  dataKey="channel"
-                  stroke="hsl(var(--muted-foreground))"
-                  fontSize={11}
-                  tickLine={false}
-                  axisLine={false}
-                />
-                <YAxis
-                  stroke="hsl(var(--muted-foreground))"
-                  fontSize={11}
-                  tickLine={false}
-                  axisLine={false}
-                />
-                <Tooltip
-                  cursor={{ fill: 'hsl(var(--muted))' }}
-                  contentStyle={{
-                    background: 'hsl(var(--popover))',
-                    border: '1px solid hsl(var(--border))',
-                    borderRadius: '0.5rem',
-                    fontSize: '0.8rem',
-                  }}
-                />
-                <Bar
-                  dataKey="count"
-                  fill="hsl(var(--chart-1))"
-                  radius={[6, 6, 0, 0]}
-                />
-              </BarChart>
-            </ResponsiveContainer>
+            {data.volumeByCategory.length === 0 ? (
+              <p className="py-16 text-center text-sm text-muted-foreground">
+                Aucune donnée chargée. Créez une campagne et importez vos fichiers.
+              </p>
+            ) : (
+              <ResponsiveContainer width="100%" height={260}>
+                <BarChart data={data.volumeByCategory}>
+                  <XAxis dataKey="category" stroke="hsl(var(--muted-foreground))" fontSize={11} tickLine={false} axisLine={false} />
+                  <YAxis stroke="hsl(var(--muted-foreground))" fontSize={11} tickLine={false} axisLine={false} />
+                  <Tooltip
+                    cursor={{ fill: 'hsl(var(--muted))' }}
+                    contentStyle={{ background: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: '0.5rem', fontSize: '0.8rem' }}
+                  />
+                  <Bar dataKey="count" fill="hsl(var(--chart-1))" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </CardContent>
         </Card>
 
@@ -192,35 +142,16 @@ export function DashboardCharts() {
           </CardHeader>
           <CardContent>
             {sevData.length === 0 ? (
-              <p className="py-16 text-center text-sm text-muted-foreground">
-                Aucune alerte active.
-              </p>
+              <p className="py-16 text-center text-sm text-muted-foreground">Aucune alerte active.</p>
             ) : (
               <ResponsiveContainer width="100%" height={260}>
                 <PieChart>
-                  <Pie
-                    data={sevData}
-                    dataKey="count"
-                    nameKey="label"
-                    innerRadius={55}
-                    outerRadius={85}
-                    paddingAngle={3}
-                  >
+                  <Pie data={sevData} dataKey="count" nameKey="label" innerRadius={55} outerRadius={85} paddingAngle={3}>
                     {sevData.map((s) => (
-                      <Cell
-                        key={s.severity}
-                        fill={SEV_COLORS[s.severity] ?? 'hsl(var(--muted-foreground))'}
-                      />
+                      <Cell key={s.severity} fill={SEV_COLORS[s.severity] ?? 'hsl(var(--muted-foreground))'} />
                     ))}
                   </Pie>
-                  <Tooltip
-                    contentStyle={{
-                      background: 'hsl(var(--popover))',
-                      border: '1px solid hsl(var(--border))',
-                      borderRadius: '0.5rem',
-                      fontSize: '0.8rem',
-                    }}
-                  />
+                  <Tooltip contentStyle={{ background: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: '0.5rem', fontSize: '0.8rem' }} />
                 </PieChart>
               </ResponsiveContainer>
             )}
@@ -230,37 +161,23 @@ export function DashboardCharts() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Santé des canaux</CardTitle>
+          <CardTitle className="text-base">Volume financier par catégorie</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {data.channelHealth.map((c) => {
-              const ok = c.status === 'OK';
-              const vol = data.volumeByChannel.find((v) => v.channel === c.channel);
-              return (
-                <div
-                  key={c.channel}
-                  className="rounded-lg border p-3"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-medium">{c.channel}</span>
-                    <span
-                      className={`h-2.5 w-2.5 rounded-full ${
-                        ok ? 'bg-success' : 'bg-destructive'
-                      }`}
-                    />
-                  </div>
-                  <div className="mt-1 text-xs text-muted-foreground">
-                    {ok ? 'Opérationnel' : 'Dégradé'}
-                  </div>
-                  {vol && (
-                    <div className="mt-2 text-xs tabular-nums text-muted-foreground">
-                      {formatFcfa(vol.amount)}
-                    </div>
-                  )}
+            {data.volumeByCategory.map((c) => (
+              <div key={c.category} className="rounded-lg border p-3">
+                <div className="text-sm font-medium">{c.category}</div>
+                <div className="mt-1 text-xs tabular-nums text-muted-foreground">
+                  {c.count} lignes · {formatFcfa(c.amount)}
                 </div>
-              );
-            })}
+              </div>
+            ))}
+            {data.volumeByCategory.length === 0 && (
+              <div className="col-span-full py-6 text-center text-sm text-muted-foreground">
+                —
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>

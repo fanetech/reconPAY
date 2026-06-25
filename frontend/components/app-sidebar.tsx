@@ -32,14 +32,6 @@ interface NavItem {
 const NAV: NavItem[] = [
   { href: '/dashboard', label: 'Tableau de bord', icon: LayoutDashboard },
   { href: '/campaigns', label: 'Campagnes', icon: FolderKanban },
-  {
-    href: '/import',
-    label: 'Import (simple)',
-    icon: UploadCloud,
-    roles: ['ANALYST', 'SUPERVISOR'],
-  },
-  { href: '/reconciliation', label: 'Réconciliation', icon: Scale },
-  { href: '/discrepancies', label: 'Écarts', icon: AlertTriangle },
   { href: '/alerts', label: 'Alertes', icon: Bell },
   {
     href: '/audit',
