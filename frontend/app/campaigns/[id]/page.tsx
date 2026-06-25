@@ -7,6 +7,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RulesEditor } from '@/components/campaign/RulesEditor';
 import { ImportManager } from '@/components/campaign/ImportManager';
+import { MatchManager } from '@/components/campaign/MatchManager';
 import {
   CAMPAIGN_STATUS_LABEL,
   CAMPAIGN_TYPE_LABEL,
@@ -77,10 +78,10 @@ export default async function CampaignDetailPage({
             <ImportManager campaignId={c.id} />
           </TabsContent>
           <TabsContent value="match">
-            <Soon lot="Lot 3 (moteur de rapprochement)" />
+            <MatchManager campaignId={c.id} />
           </TabsContent>
           <TabsContent value="discrepancies">
-            <Soon lot="Lot 3 (moteur de rapprochement)" />
+            <MatchManager campaignId={c.id} />
           </TabsContent>
           <TabsContent value="rules">
             <RulesEditor campaignId={c.id} rules={c.rules} />
