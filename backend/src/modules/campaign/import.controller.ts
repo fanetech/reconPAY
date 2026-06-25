@@ -57,6 +57,17 @@ export class ImportController {
     return this.service.upload(campaignId, sourceId, file, mapping);
   }
 
+  // Import depuis une source SQL/API (pas de fichier).
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('CAMPAIGN_IMPORT_CONNECTOR', 'ImportBatch')
+  @Post('sources/:sourceId/import')
+  importConnector(
+    @Param('campaignId') campaignId: string,
+    @Param('sourceId') sourceId: string,
+  ) {
+    return this.service.importFromConnector(campaignId, sourceId);
+  }
+
   @Get('batches/:batchId/preview')
   preview(
     @Param('campaignId') campaignId: string,

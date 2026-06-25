@@ -5,13 +5,25 @@ import {
 } from '@nestjs/common';
 import {
   ImportStatus,
+  LedgerSide,
   LedgerStatus,
   Prisma,
   SourceKind,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateSourceDto, ColumnMapping } from './dto/source.dto';
-import { guessMapping, normalizeRows, parseRows } from './import/normalize';
+import {
+  guessMapping,
+  normalizeRows,
+  parseRows,
+  RawRow,
+} from './import/normalize';
+import {
+  ApiConfig,
+  fetchApi,
+  fetchSql,
+  SqlConfig,
+} from './import/connectors';
 import { MatchingRules } from './rules/default-rules';
 
 @Injectable()
@@ -60,8 +72,42 @@ export class ImportService {
       file.buffer,
       source.kind as SourceKind,
     );
+    return this.stage(campaign, source, headers, rows, overrideMapping);
+  }
 
-    // Mapping : override > mapping stocké > suggestion auto.
+  /**
+   * Import depuis une source SQL ou API : fetch les lignes via le connecteur
+   * (config de la source) puis staging vers le canevas.
+   */
+  async importFromConnector(campaignId: string, sourceId: string) {
+    const campaign = await this.getCampaign(campaignId);
+    const source = await this.prisma.dataSource.findFirst({
+      where: { id: sourceId, campaignId },
+    });
+    if (!source) throw new NotFoundException('Source introuvable.');
+
+    const config = (source.config ?? {}) as Record<string, unknown>;
+    let result: { headers: string[]; rows: RawRow[] };
+    if (source.kind === SourceKind.SQL) {
+      result = await fetchSql(config as unknown as SqlConfig);
+    } else if (source.kind === SourceKind.API) {
+      result = await fetchApi(config as unknown as ApiConfig);
+    } else {
+      throw new BadRequestException(
+        'Cette source nécessite un upload de fichier (utilisez /upload).',
+      );
+    }
+    return this.stage(campaign, source, result.headers, result.rows);
+  }
+
+  /** Normalise + persiste en staging (commun upload/connecteur). */
+  private async stage(
+    campaign: { id: string; rules: unknown },
+    source: { id: string; side: LedgerSide; columnMapping: unknown },
+    headers: string[],
+    rows: RawRow[],
+    overrideMapping?: ColumnMapping,
+  ) {
     const stored = source.columnMapping as ColumnMapping | null;
     const mapping: ColumnMapping =
       overrideMapping && Object.keys(overrideMapping).length > 0
@@ -72,19 +118,17 @@ export class ImportService {
 
     const rules = campaign.rules as unknown as MatchingRules;
     const stripPrefixes = rules?.stripPrefixes ?? [];
-
     const { valid, errors } = normalizeRows(rows, mapping, stripPrefixes);
 
-    // Persiste le mapping utilisé sur la source (réutilisable).
     await this.prisma.dataSource.update({
-      where: { id: sourceId },
+      where: { id: source.id },
       data: { columnMapping: mapping as Prisma.InputJsonValue },
     });
 
     const batch = await this.prisma.importBatch.create({
       data: {
-        campaignId,
-        sourceId,
+        campaignId: campaign.id,
+        sourceId: source.id,
         status: ImportStatus.STAGED,
         rowCount: rows.length,
         errorCount: errors.length,
@@ -100,8 +144,8 @@ export class ImportService {
     if (valid.length > 0) {
       await this.prisma.ledgerEntry.createMany({
         data: valid.map((e) => ({
-          campaignId,
-          sourceId,
+          campaignId: campaign.id,
+          sourceId: source.id,
           importBatchId: batch.id,
           side: source.side,
           externalRef: e.externalRef,
@@ -119,7 +163,7 @@ export class ImportService {
     }
 
     await this.prisma.campaign.update({
-      where: { id: campaignId },
+      where: { id: campaign.id },
       data: { status: 'IMPORTING' },
     });
 

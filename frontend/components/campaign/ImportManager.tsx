@@ -124,15 +124,21 @@ function AddSourceDialog({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ label: '', kind: 'CSV', side: 'LEFT' });
+  // Config SQL / API
+  const [sql, setSql] = useState({ host: '', port: '5432', database: '', user: '', password: '', query: '' });
+  const [api, setApi] = useState({ url: '', apiKeyHeader: '', apiKey: '', dataPath: '' });
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     try {
+      let config: Record<string, unknown> = {};
+      if (form.kind === 'SQL') config = { ...sql, port: Number(sql.port) || 5432 };
+      if (form.kind === 'API') config = { ...api };
       const res = await fetch(`/api/backend/campaigns/${campaignId}/sources`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...form, config }),
       });
       if (res.ok) {
         setOpen(false);
@@ -179,18 +185,53 @@ function AddSourceDialog({
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label>Format</Label>
+              <Label>Type de source</Label>
               <Select value={form.kind} onValueChange={(v) => setForm({ ...form, kind: v })}>
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="CSV">CSV</SelectItem>
-                  <SelectItem value="EXCEL">Excel</SelectItem>
+                  <SelectItem value="CSV">CSV (fichier)</SelectItem>
+                  <SelectItem value="EXCEL">Excel (fichier)</SelectItem>
+                  <SelectItem value="SQL">Base SQL externe</SelectItem>
+                  <SelectItem value="API">API externe</SelectItem>
                 </SelectContent>
               </Select>
             </div>
           </div>
+
+          {form.kind === 'SQL' && (
+            <div className="space-y-2 rounded-md border p-3">
+              <p className="text-xs text-muted-foreground">
+                Connexion en lecture seule. Seules les requêtes SELECT sont autorisées.
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <Input placeholder="Hôte" value={sql.host} onChange={(e) => setSql({ ...sql, host: e.target.value })} />
+                <Input placeholder="Port" value={sql.port} onChange={(e) => setSql({ ...sql, port: e.target.value })} />
+                <Input placeholder="Base" value={sql.database} onChange={(e) => setSql({ ...sql, database: e.target.value })} />
+                <Input placeholder="Utilisateur" value={sql.user} onChange={(e) => setSql({ ...sql, user: e.target.value })} />
+                <Input placeholder="Mot de passe" type="password" value={sql.password} onChange={(e) => setSql({ ...sql, password: e.target.value })} className="col-span-2" />
+              </div>
+              <textarea
+                placeholder="SELECT ref, montant, date_valeur, ... FROM ..."
+                value={sql.query}
+                onChange={(e) => setSql({ ...sql, query: e.target.value })}
+                className="h-20 w-full rounded-md border border-input bg-background p-2 font-mono text-xs"
+              />
+            </div>
+          )}
+
+          {form.kind === 'API' && (
+            <div className="space-y-2 rounded-md border p-3">
+              <Input placeholder="URL (https://…)" value={api.url} onChange={(e) => setApi({ ...api, url: e.target.value })} />
+              <div className="grid grid-cols-2 gap-2">
+                <Input placeholder="En-tête clé (ex. X-API-Key)" value={api.apiKeyHeader} onChange={(e) => setApi({ ...api, apiKeyHeader: e.target.value })} />
+                <Input placeholder="Clé API" value={api.apiKey} onChange={(e) => setApi({ ...api, apiKey: e.target.value })} />
+              </div>
+              <Input placeholder="Chemin JSON vers le tableau (ex. data.items)" value={api.dataPath} onChange={(e) => setApi({ ...api, dataPath: e.target.value })} />
+            </div>
+          )}
+
           <Button type="submit" className="w-full" disabled={busy}>
             {busy && <Loader2 className="h-4 w-4 animate-spin" />} Créer
           </Button>
@@ -246,6 +287,34 @@ function SourceCard({
     }
   }
 
+  async function importConnector() {
+    setBusy(true);
+    setError(null);
+    setResult(null);
+    setPreview([]);
+    setCommitted(false);
+    try {
+      const res = await fetch(
+        `/api/backend/campaigns/${campaignId}/sources/${source.id}/import`,
+        { method: 'POST' },
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message ?? 'Échec');
+      setResult(data);
+      const pv = await fetch(
+        `/api/backend/campaigns/${campaignId}/batches/${data.batchId}/preview?limit=20`,
+        { cache: 'no-store' },
+      );
+      if (pv.ok) setPreview((await pv.json()).entries);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Erreur');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const isFile = source.kind === 'CSV' || source.kind === 'EXCEL';
+
   async function commit() {
     if (!result) return;
     setBusy(true);
@@ -275,22 +344,34 @@ function SourceCard({
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="flex flex-1 cursor-pointer items-center gap-2 rounded-md border border-dashed px-3 py-2 text-sm hover:bg-accent">
-            <UploadCloud className="h-4 w-4 text-muted-foreground" />
-            <span className="truncate">{file ? file.name : 'Choisir un fichier…'}</span>
-            <input
-              type="file"
-              accept=".csv,.xlsx,.xls"
-              className="hidden"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            />
-          </label>
-          <Button onClick={upload} disabled={!file || busy} variant="secondary">
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <UploadCloud className="h-4 w-4" />}
-            Charger en attente
-          </Button>
-        </div>
+        {isFile ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex flex-1 cursor-pointer items-center gap-2 rounded-md border border-dashed px-3 py-2 text-sm hover:bg-accent">
+              <UploadCloud className="h-4 w-4 text-muted-foreground" />
+              <span className="truncate">{file ? file.name : 'Choisir un fichier…'}</span>
+              <input
+                type="file"
+                accept=".csv,.xlsx,.xls"
+                className="hidden"
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              />
+            </label>
+            <Button onClick={upload} disabled={!file || busy} variant="secondary">
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <UploadCloud className="h-4 w-4" />}
+              Charger en attente
+            </Button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-3">
+            <span className="text-sm text-muted-foreground">
+              Source {source.kind} configurée. Lancez l’import pour récupérer les données.
+            </span>
+            <Button onClick={importConnector} disabled={busy} variant="secondary">
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <UploadCloud className="h-4 w-4" />}
+              Importer
+            </Button>
+          </div>
+        )}
 
         {error && (
           <div className="flex items-center gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
