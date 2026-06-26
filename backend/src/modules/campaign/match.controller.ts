@@ -53,6 +53,40 @@ export class MatchController {
     return this.service.stats(campaignId);
   }
 
+  // ---- Mode un à un + IA ----
+
+  @Get('unmatched')
+  unmatched(@Param('campaignId') campaignId: string) {
+    return this.service.unmatched(campaignId);
+  }
+
+  // Suggestions d'appariement par l'IA (matching flou).
+  @Get('ai-suggestions')
+  aiSuggestions(@Param('campaignId') campaignId: string) {
+    return this.service.aiSuggestions(campaignId);
+  }
+
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('CAMPAIGN_MATCH_MANUAL', 'MatchResult')
+  @Post('manual')
+  matchManual(
+    @Param('campaignId') campaignId: string,
+    @Body() body: { leftId: string; rightId: string },
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.matchManual(campaignId, body.leftId, body.rightId, user.userId);
+  }
+
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('CAMPAIGN_UNMATCH', 'MatchResult')
+  @Post('unmatch')
+  unmatch(
+    @Param('campaignId') campaignId: string,
+    @Body() body: { leftId: string; rightId: string },
+  ) {
+    return this.service.unmatch(campaignId, body.leftId, body.rightId);
+  }
+
   // Validation (type VALIDATION_EXPORT).
   @Roles(Role.ANALYST, Role.SUPERVISOR)
   @Audit('CAMPAIGN_VALIDATE', 'Campaign')

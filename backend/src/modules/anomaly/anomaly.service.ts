@@ -6,7 +6,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { AiClientService, ChannelPoint, Severity } from './ai-client.service';
+import { AiClientService, ChannelPoint, Severity } from '../../ai/ai-client.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 
 @Injectable()

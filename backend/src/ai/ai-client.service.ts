@@ -64,6 +64,26 @@ export class AiClientService {
     }
   }
 
+  /** Matching flou IA entre entrées non appariées. Renvoie [] si IA indispo. */
+  async fuzzyMatch(
+    left: Array<{ id: string; ref: string; amount: number }>,
+    right: Array<{ id: string; ref: string; amount: number }>,
+  ): Promise<Array<{ left_id: string; right_id: string; score: number; reason: string }>> {
+    try {
+      const { data } = await firstValueFrom(
+        this.http.post<{ pairs: Array<{ left_id: string; right_id: string; score: number; reason: string }> }>(
+          `${this.baseUrl}/ai/fuzzy-match`,
+          { left, right, amount_tolerance_pct: 2 },
+          { timeout: 8000 },
+        ),
+      );
+      return data.pairs ?? [];
+    } catch (e) {
+      this.logger.warn(`fuzzyMatch échec: ${e instanceof Error ? e.message : e}`);
+      return [];
+    }
+  }
+
   async detectMerchant(features: {
     merchant_id: string;
     volume: number;

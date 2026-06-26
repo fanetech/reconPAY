@@ -7,6 +7,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AiClientService } from '../../ai/ai-client.service';
 import { MatchingRules } from './rules/default-rules';
 import {
   EntryLite,
@@ -22,7 +23,36 @@ export interface RunScope {
 
 @Injectable()
 export class MatchService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly ai: AiClientService,
+  ) {}
+
+  /**
+   * Suggestions d'appariement par l'IA (matching flou) sur les entrées non
+   * appariées. RG-10 : propositions scorées, l'humain confirme via matchManual.
+   */
+  async aiSuggestions(campaignId: string) {
+    const { left, right } = await this.unmatched(campaignId);
+    const toLite = (e: { id: string; externalRef: string; amount: bigint }) => ({
+      id: e.id,
+      ref: e.externalRef,
+      amount: Number(e.amount),
+    });
+    const pairs = await this.ai.fuzzyMatch(
+      left.map(toLite),
+      right.map(toLite),
+    );
+    // Enrichit avec les libellés pour l'affichage.
+    const byId = new Map(
+      [...left, ...right].map((e) => [e.id, e]),
+    );
+    return pairs.map((p) => ({
+      ...p,
+      left: byId.get(p.left_id),
+      right: byId.get(p.right_id),
+    }));
+  }
 
   /** Lance un rapprochement (global ou batch) sur les entrées LOADED. */
   async run(
@@ -265,6 +295,79 @@ export class MatchService {
         `${r.externalRef},${r.amount.toString()},${r.currency},${r.valueDate.toISOString()},${r.counterparty ?? ''},${r.category ?? ''}`,
     );
     return [header, ...lines].join('\n');
+  }
+
+  // ─────────────── Mode un à un (appariement manuel) ───────────────
+
+  /** Entrées non encore appariées, par côté (pour l'appariement manuel). */
+  async unmatched(campaignId: string) {
+    const where = {
+      campaignId,
+      status: { in: [LedgerStatus.LOADED, LedgerStatus.UNMATCHED, LedgerStatus.DISCREPANCY] },
+    };
+    const [left, right] = await Promise.all([
+      this.prisma.ledgerEntry.findMany({
+        where: { ...where, side: LedgerSide.LEFT },
+        select: { id: true, externalRef: true, matchingKey: true, amount: true, valueDate: true, counterparty: true, status: true },
+        take: 200,
+      }),
+      this.prisma.ledgerEntry.findMany({
+        where: { ...where, side: LedgerSide.RIGHT },
+        select: { id: true, externalRef: true, matchingKey: true, amount: true, valueDate: true, counterparty: true, status: true },
+        take: 200,
+      }),
+    ]);
+    return { left, right };
+  }
+
+  /** Apparie manuellement deux entrées (RG-10 : décision humaine). */
+  async matchManual(campaignId: string, leftId: string, rightId: string, userId?: string) {
+    const [l, r] = await Promise.all([
+      this.prisma.ledgerEntry.findFirst({ where: { id: leftId, campaignId, side: LedgerSide.LEFT } }),
+      this.prisma.ledgerEntry.findFirst({ where: { id: rightId, campaignId, side: LedgerSide.RIGHT } }),
+    ]);
+    if (!l || !r) throw new NotFoundException('Entrées introuvables.');
+
+    const run = await this.prisma.matchRun.create({
+      data: {
+        campaignId,
+        mode: MatchMode.MANUAL,
+        rulesSnapshot: {} as Prisma.InputJsonValue,
+        matchedCount: 1,
+        discrepancyCount: 0,
+        autoMatchRate: 0,
+        triggeredBy: userId ?? null,
+        finishedAt: new Date(),
+      },
+    });
+    await this.prisma.$transaction([
+      this.prisma.matchResult.create({
+        data: { campaignId, runId: run.id, leftEntryId: leftId, rightEntryId: rightId, method: 'MANUAL', score: 1 },
+      }),
+      this.prisma.ledgerEntry.updateMany({
+        where: { id: { in: [leftId, rightId] } },
+        data: { status: LedgerStatus.MATCHED },
+      }),
+      // Si ces entrées portaient un écart, on le clôt.
+      this.prisma.campaignDiscrepancy.deleteMany({
+        where: { campaignId, OR: [{ leftEntryId: leftId }, { rightEntryId: rightId }] },
+      }),
+    ]);
+    return { matched: true };
+  }
+
+  /** Défait un appariement manuel (remet en UNMATCHED). */
+  async unmatch(campaignId: string, leftId: string, rightId: string) {
+    await this.prisma.$transaction([
+      this.prisma.matchResult.deleteMany({
+        where: { campaignId, leftEntryId: leftId, rightEntryId: rightId },
+      }),
+      this.prisma.ledgerEntry.updateMany({
+        where: { id: { in: [leftId, rightId] } },
+        data: { status: LedgerStatus.UNMATCHED },
+      }),
+    ]);
+    return { unmatched: true };
   }
 
   async stats(campaignId: string) {

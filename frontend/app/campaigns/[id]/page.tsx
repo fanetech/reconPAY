@@ -9,6 +9,7 @@ import { RulesEditor } from '@/components/campaign/RulesEditor';
 import { ImportManager } from '@/components/campaign/ImportManager';
 import { MatchManager } from '@/components/campaign/MatchManager';
 import { ValidationExport } from '@/components/campaign/ValidationExport';
+import { ManualMatch } from '@/components/campaign/ManualMatch';
 import {
   CAMPAIGN_STATUS_LABEL,
   CAMPAIGN_TYPE_LABEL,
@@ -68,6 +69,7 @@ export default async function CampaignDetailPage({
             <TabsTrigger value="sources">Sources</TabsTrigger>
             <TabsTrigger value="import">Import</TabsTrigger>
             <TabsTrigger value="match">Rapprochement</TabsTrigger>
+            <TabsTrigger value="manual">Manuel &amp; IA</TabsTrigger>
             <TabsTrigger value="discrepancies">Écarts</TabsTrigger>
             <TabsTrigger value="rules">Règles</TabsTrigger>
           </TabsList>
@@ -87,6 +89,9 @@ export default async function CampaignDetailPage({
             ) : (
               <MatchManager campaignId={c.id} />
             )}
+          </TabsContent>
+          <TabsContent value="manual">
+            <ManualMatch campaignId={c.id} />
           </TabsContent>
           <TabsContent value="discrepancies">
             <MatchManager campaignId={c.id} />
