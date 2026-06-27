@@ -180,8 +180,9 @@ model Merchant {
 
 model Alert {
   id          String        @id @default(uuid())
+  campaignId  String? // campagne d'origine (détection scopée par campagne)
   scope       AlertScope
-  targetId    String // channelId ou merchantId selon scope
+  targetId    String // catégorie ou contrepartie selon scope
   metric      String
   severity    AlertSeverity @default(INFO)
   score       Float
@@ -190,8 +191,10 @@ model Alert {
   qualifiedBy String?
   context     Json // données de contexte (série, position, seuils)
 
-  qualifier User? @relation("AlertQualifier", fields: [qualifiedBy], references: [id])
+  qualifier User?     @relation("AlertQualifier", fields: [qualifiedBy], references: [id])
+  campaign  Campaign? @relation(fields: [campaignId], references: [id], onDelete: Cascade)
 
+  @@index([campaignId, status])
   @@index([scope, targetId])
   @@index([severity])
   @@index([status])
@@ -250,6 +253,7 @@ model Campaign {
   runs         MatchRun[]
   matchResults MatchResult[]
   discrepancies CampaignDiscrepancy[]
+  alerts       Alert[]
 
   @@index([type])
   @@index([status])

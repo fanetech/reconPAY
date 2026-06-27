@@ -10,6 +10,8 @@ import { ImportManager } from '@/components/campaign/ImportManager';
 import { MatchManager } from '@/components/campaign/MatchManager';
 import { ValidationExport } from '@/components/campaign/ValidationExport';
 import { ManualMatch } from '@/components/campaign/ManualMatch';
+import { AlertsPanel } from '@/components/campaign/AlertsPanel';
+import { getCurrentUser } from '@/lib/auth';
 import {
   CAMPAIGN_STATUS_LABEL,
   CAMPAIGN_TYPE_LABEL,
@@ -45,6 +47,14 @@ export default async function CampaignDetailPage({
     _count?: { entries: number; discrepancies: number; runs: number };
   } = await res.json();
 
+  const user = await getCurrentUser();
+  // Nombre d'alertes ouvertes de la campagne (pour le badge de l'onglet).
+  const alertsRes = await fetch(
+    `${BACKEND_URL}/api/campaigns/${params.id}/anomalies?status=OPEN`,
+    { headers: { cookie: cookies().toString() }, cache: 'no-store' },
+  );
+  const openAlerts = alertsRes.ok ? ((await alertsRes.json()) as unknown[]).length : 0;
+
   return (
     <AppShell>
       <PageHeader
@@ -71,6 +81,14 @@ export default async function CampaignDetailPage({
             <TabsTrigger value="match">Rapprochement</TabsTrigger>
             <TabsTrigger value="manual">Manuel &amp; IA</TabsTrigger>
             <TabsTrigger value="discrepancies">Écarts</TabsTrigger>
+            <TabsTrigger value="alerts">
+              Alertes
+              {openAlerts > 0 && (
+                <span className="ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-[11px] font-semibold text-destructive-foreground">
+                  {openAlerts}
+                </span>
+              )}
+            </TabsTrigger>
             <TabsTrigger value="rules">Règles</TabsTrigger>
           </TabsList>
 
@@ -95,6 +113,9 @@ export default async function CampaignDetailPage({
           </TabsContent>
           <TabsContent value="discrepancies">
             <MatchManager campaignId={c.id} />
+          </TabsContent>
+          <TabsContent value="alerts">
+            <AlertsPanel campaignId={c.id} role={user!.role} />
           </TabsContent>
           <TabsContent value="rules">
             <RulesEditor campaignId={c.id} rules={c.rules} />

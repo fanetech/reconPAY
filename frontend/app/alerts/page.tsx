@@ -1,102 +1,81 @@
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
+import { ArrowRight, Bell } from 'lucide-react';
 import { AppShell, PageHeader } from '@/components/app-shell';
 import { getCurrentUser } from '@/lib/auth';
-import { formatDate } from '@/lib/format';
-import { AlertActions } from '@/components/AlertActions';
-import { AlertSparkline } from '@/components/AlertSparkline';
-import { RunDetectionButton } from '@/components/RunDetectionButton';
-import { RetrainButton } from '@/components/RetrainButton';
-import { SeverityBadge, AlertStatusBadge } from '@/components/status-badges';
+import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
+import { CAMPAIGN_TYPE_LABEL, type CampaignType } from '@/lib/campaign';
 
 export const dynamic = 'force-dynamic';
 
 const BACKEND_URL =
   process.env.BACKEND_INTERNAL_URL ?? 'http://localhost:3001';
 
-interface Alert {
+interface Row {
   id: string;
-  scope: 'CHANNEL' | 'MERCHANT';
-  targetId: string;
-  metric: string;
-  severity: 'INFO' | 'WARNING' | 'CRITICAL';
-  score: number;
-  status: string;
-  detectedAt: string;
-  context: Record<string, unknown>;
+  name: string;
+  type: CampaignType;
+  openAlerts: number;
+  criticalAlerts: number;
 }
-
-const ACCENT: Record<string, string> = {
-  CRITICAL: 'border-l-destructive',
-  WARNING: 'border-l-warning',
-  INFO: 'border-l-muted-foreground',
-};
 
 export default async function AlertsPage() {
   const user = await getCurrentUser();
-  const res = await fetch(`${BACKEND_URL}/api/anomalies`, {
+  if (!user) redirect('/login');
+
+  const res = await fetch(`${BACKEND_URL}/api/anomalies/campaigns`, {
     headers: { cookie: cookies().toString() },
     cache: 'no-store',
   });
-  const alerts: Alert[] = res.ok ? await res.json() : [];
+  const rows: Row[] = res.ok ? await res.json() : [];
 
   return (
     <AppShell>
       <PageHeader
         title="Alertes d'anomalies"
-        description="Détection IA — l'humain qualifie et décide (RG-10). Aucune action automatique."
-        actions={
-          <div className="flex items-center gap-2">
-            <RetrainButton />
-            <RunDetectionButton />
-          </div>
-        }
+        description="Sélectionnez une campagne pour voir et qualifier ses alertes (détection IA)."
       />
-
-      <div className="space-y-4 p-8">
-        {alerts.length === 0 && (
+      <div className="p-8">
+        {rows.length === 0 ? (
           <Card>
             <CardContent className="py-12 text-center text-sm text-muted-foreground">
-              Aucune alerte. Lancez une détection.
+              Aucune campagne. Créez-en une et chargez des données.
             </CardContent>
           </Card>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {rows.map((c) => (
+              <Link key={c.id} href={`/alerts/${c.id}`}>
+                <Card className="h-full transition-colors hover:border-primary/40">
+                  <CardContent className="space-y-3 p-5">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-medium leading-tight">{c.name}</span>
+                      {c.openAlerts > 0 ? (
+                        <Badge
+                          variant={c.criticalAlerts > 0 ? 'destructive' : 'warning'}
+                          className="shrink-0"
+                        >
+                          <Bell className="mr-1 h-3 w-3" />
+                          {c.openAlerts}
+                        </Badge>
+                      ) : (
+                        <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      )}
+                    </div>
+                    <Badge variant="secondary">{CAMPAIGN_TYPE_LABEL[c.type]}</Badge>
+                    <div className="text-xs text-muted-foreground">
+                      {c.openAlerts > 0
+                        ? `${c.openAlerts} alerte(s) ouverte(s)${c.criticalAlerts > 0 ? `, dont ${c.criticalAlerts} critique(s)` : ''}`
+                        : 'Aucune alerte ouverte'}
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+            ))}
+          </div>
         )}
-
-        {alerts.map((a) => {
-          const ctx = a.context ?? {};
-          const series = (ctx.series as { timestamp: string; value: number }[]) ?? [];
-          return (
-            <Card key={a.id} className={`border-l-4 ${ACCENT[a.severity]}`}>
-              <CardContent className="flex flex-wrap items-start justify-between gap-4 p-5">
-                <div className="min-w-0 flex-1 space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <SeverityBadge severity={a.severity} />
-                    <span className="text-sm font-medium">
-                      {a.scope === 'CHANNEL'
-                        ? `Canal ${String(ctx.channelCode ?? a.targetId)}`
-                        : `Marchand ${String(ctx.merchantExternalId ?? a.targetId)}`}
-                    </span>
-                    <AlertStatusBadge status={a.status} />
-                  </div>
-                  <p className="text-sm text-muted-foreground">
-                    {String(ctx.explanation ?? '')}
-                  </p>
-                  <p className="text-xs tabular-nums text-muted-foreground">
-                    score {a.score} · {formatDate(a.detectedAt)}
-                  </p>
-                  <AlertActions id={a.id} role={user!.role} />
-                </div>
-                {a.scope === 'CHANNEL' && series.length > 1 && (
-                  <AlertSparkline
-                    series={series}
-                    lower={Number(ctx.lower ?? 0)}
-                    upper={Number(ctx.upper ?? 0)}
-                  />
-                )}
-              </CardContent>
-            </Card>
-          );
-        })}
       </div>
     </AppShell>
   );

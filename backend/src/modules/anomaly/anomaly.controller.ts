@@ -19,30 +19,10 @@ import {
 export class AnomalyController {
   constructor(private readonly service: AnomalyService) {}
 
-  /** Déclenche manuellement une passe de détection (ANALYST/SUPERVISOR). */
-  @Roles(Role.ANALYST, Role.SUPERVISOR)
-  @Audit('ANOMALY_RUN', 'Alert')
-  @Post('run')
-  run() {
-    return this.service.runDetection();
-  }
-
-  /** Réentraîne le modèle à partir des qualifications (RG-12). */
-  @Roles(Role.ANALYST, Role.SUPERVISOR)
-  @Audit('ANOMALY_RETRAIN', 'Alert')
-  @Post('retrain')
-  retrain() {
-    return this.service.retrain();
-  }
-
-  @Get()
-  list(@Query('status') status?: AlertStatus) {
-    return this.service.list(status);
-  }
-
-  @Get(':id')
-  get(@Param('id') id: string) {
-    return this.service.get(id);
+  /** Liste des campagnes avec le nombre d'alertes ouvertes (page Alertes). */
+  @Get('campaigns')
+  campaigns() {
+    return this.service.campaignsWithAlerts();
   }
 
   /** Qualification d'une alerte (CU-11, RG-12) : ANALYST/SUPERVISOR (§7). */
@@ -55,5 +35,35 @@ export class AnomalyController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.service.qualify(id, status, user);
+  }
+}
+
+// Endpoints scopés par campagne.
+@Controller('campaigns/:campaignId/anomalies')
+export class CampaignAnomalyController {
+  constructor(private readonly service: AnomalyService) {}
+
+  /** Déclenche la détection sur le registre de la campagne. */
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('ANOMALY_RUN', 'Alert')
+  @Post('run')
+  run(@Param('campaignId') campaignId: string) {
+    return this.service.runDetection(campaignId);
+  }
+
+  /** Réentraîne le modèle à partir des qualifications de la campagne (RG-12). */
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('ANOMALY_RETRAIN', 'Alert')
+  @Post('retrain')
+  retrain(@Param('campaignId') campaignId: string) {
+    return this.service.retrain(campaignId);
+  }
+
+  @Get()
+  list(
+    @Param('campaignId') campaignId: string,
+    @Query('status') status?: AlertStatus,
+  ) {
+    return this.service.list(campaignId, status);
   }
 }

@@ -27,23 +27,32 @@ export class AnomalyService {
    * Détection canal (séries de volume horaire) + marchand (features).
    * RG-10 : aucune action corrective, on alerte seulement.
    */
-  async runDetection(): Promise<{ created: number }> {
-    // Idempotence : on repart d'un état propre en supprimant les alertes encore
-    // OUVERTES (non qualifiées). Les alertes déjà qualifiées (CONFIRMED /
-    // FALSE_POSITIVE / WATCHING) sont conservées pour la traçabilité (RG-12).
-    await this.prisma.alert.deleteMany({ where: { status: 'OPEN' } });
+  /** Détection scopée sur UNE campagne (ne scanne que son registre). */
+  async runDetection(campaignId: string): Promise<{ created: number }> {
+    const campaign = await this.prisma.campaign.findUnique({
+      where: { id: campaignId },
+    });
+    if (!campaign) throw new NotFoundException('Campagne introuvable.');
+
+    // Idempotence : on supprime les alertes encore OUVERTES de cette campagne.
+    // Les qualifiées (CONFIRMED/FALSE_POSITIVE/WATCHING) sont conservées (RG-12).
+    await this.prisma.alert.deleteMany({
+      where: { campaignId, status: 'OPEN' },
+    });
 
     let created = 0;
-    created += await this.detectChannels();
-    created += await this.detectMerchants();
-    this.logger.log(`Détection terminée: ${created} alerte(s) créée(s).`);
+    created += await this.detectChannels(campaignId);
+    created += await this.detectMerchants(campaignId);
+    this.logger.log(
+      `Détection campagne ${campaignId}: ${created} alerte(s).`,
+    );
     return { created };
   }
 
-  // Détection « canal » → par catégorie du canevas (LedgerEntry.category).
-  private async detectChannels(): Promise<number> {
+  // Détection « canal » → par catégorie du registre de la campagne.
+  private async detectChannels(campaignId: string): Promise<number> {
     const cats = await this.prisma.ledgerEntry.findMany({
-      where: { category: { not: null }, status: { not: 'STAGED' } },
+      where: { campaignId, category: { not: null }, status: { not: 'STAGED' } },
       distinct: ['category'],
       select: { category: true },
     });
@@ -51,13 +60,14 @@ export class AnomalyService {
 
     for (const { category } of cats) {
       if (!category) continue;
-      const series = await this.hourlyVolumeSeries(category);
+      const series = await this.hourlyVolumeSeries(campaignId, category);
       if (series.length < 5) continue;
 
       const result = await this.ai.detectChannel(category, 'volume', series);
       if (!result || !result.is_anomaly) continue;
 
       await this.createAlert({
+        campaignId,
         scope: AlertScope.CHANNEL,
         targetId: category,
         metric: result.metric,
@@ -78,10 +88,14 @@ export class AnomalyService {
     return created;
   }
 
-  // Détection « marchand » → par contrepartie du canevas (LedgerEntry.counterparty).
-  private async detectMerchants(): Promise<number> {
+  // Détection « marchand » → par contrepartie du registre de la campagne.
+  private async detectMerchants(campaignId: string): Promise<number> {
     const parties = await this.prisma.ledgerEntry.findMany({
-      where: { counterparty: { not: null }, status: { not: 'STAGED' } },
+      where: {
+        campaignId,
+        counterparty: { not: null },
+        status: { not: 'STAGED' },
+      },
       distinct: ['counterparty'],
       select: { counterparty: true },
     });
@@ -89,7 +103,7 @@ export class AnomalyService {
 
     for (const { counterparty } of parties) {
       if (!counterparty) continue;
-      const features = await this.merchantFeatures(counterparty);
+      const features = await this.merchantFeatures(campaignId, counterparty);
       if (!features) continue;
 
       const result = await this.ai.detectMerchant({
@@ -99,6 +113,7 @@ export class AnomalyService {
       if (!result || !result.is_anomaly) continue;
 
       await this.createAlert({
+        campaignId,
         scope: AlertScope.MERCHANT,
         targetId: counterparty,
         metric: 'profile',
@@ -115,14 +130,17 @@ export class AnomalyService {
     return created;
   }
 
-  /** Série de volume horaire pour une catégorie (canevas). */
-  private async hourlyVolumeSeries(category: string): Promise<ChannelPoint[]> {
+  /** Série de volume horaire pour une catégorie d'une campagne. */
+  private async hourlyVolumeSeries(
+    campaignId: string,
+    category: string,
+  ): Promise<ChannelPoint[]> {
     const rows = await this.prisma.$queryRaw<
       Array<{ bucket: Date; count: bigint }>
     >(Prisma.sql`
       SELECT date_trunc('hour', "valueDate") AS bucket, COUNT(*)::bigint AS count
       FROM "LedgerEntry"
-      WHERE "category" = ${category} AND "status" <> 'STAGED'
+      WHERE "campaignId" = ${campaignId} AND "category" = ${category} AND "status" <> 'STAGED'
       GROUP BY bucket
       ORDER BY bucket ASC
     `);
@@ -132,8 +150,11 @@ export class AnomalyService {
     }));
   }
 
-  /** Features agrégées d'une contrepartie pour l'Isolation Forest. */
-  private async merchantFeatures(counterparty: string): Promise<{
+  /** Features agrégées d'une contrepartie dans une campagne. */
+  private async merchantFeatures(
+    campaignId: string,
+    counterparty: string,
+  ): Promise<{
     volume: number;
     avg_amount: number;
     distinct_customers: number;
@@ -147,7 +168,7 @@ export class AnomalyService {
         AVG("amount")::float AS avg_amount,
         COUNT(*) FILTER (WHERE EXTRACT(HOUR FROM "valueDate") < 6)::bigint AS night
       FROM "LedgerEntry"
-      WHERE "counterparty" = ${counterparty} AND "status" <> 'STAGED'
+      WHERE "campaignId" = ${campaignId} AND "counterparty" = ${counterparty} AND "status" <> 'STAGED'
     `);
     const r = rows[0];
     if (!r || Number(r.volume) === 0) return null;
@@ -161,6 +182,7 @@ export class AnomalyService {
   }
 
   private async createAlert(data: {
+    campaignId: string;
     scope: AlertScope;
     targetId: string;
     metric: string;
@@ -178,11 +200,11 @@ export class AnomalyService {
 
   // ───────────────────────── Lecture & qualification ─────────────────────────
 
-  /** Liste des alertes triées par criticité puis date (RG-11). */
-  async list(status?: AlertStatus) {
+  /** Liste des alertes d'une campagne, triées par criticité puis date (RG-11). */
+  async list(campaignId: string, status?: AlertStatus) {
     const severityRank = { CRITICAL: 0, WARNING: 1, INFO: 2 };
     const alerts = await this.prisma.alert.findMany({
-      where: status ? { status } : {},
+      where: { campaignId, ...(status ? { status } : {}) },
       orderBy: { detectedAt: 'desc' },
       take: 200,
     });
@@ -191,6 +213,27 @@ export class AnomalyService {
         severityRank[a.severity] - severityRank[b.severity] ||
         b.detectedAt.getTime() - a.detectedAt.getTime(),
     );
+  }
+
+  /** Campagnes avec le nombre d'alertes ouvertes (pour la liste + badges). */
+  async campaignsWithAlerts() {
+    const campaigns = await this.prisma.campaign.findMany({
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, name: true, type: true, status: true },
+    });
+    const counts = await this.prisma.alert.groupBy({
+      by: ['campaignId', 'severity'],
+      where: { status: 'OPEN' },
+      _count: true,
+    });
+    return campaigns.map((c) => {
+      const mine = counts.filter((x) => x.campaignId === c.id);
+      const open = mine.reduce((s, x) => s + x._count, 0);
+      const critical = mine
+        .filter((x) => x.severity === 'CRITICAL')
+        .reduce((s, x) => s + x._count, 0);
+      return { ...c, openAlerts: open, criticalAlerts: critical };
+    });
   }
 
   async get(id: string) {
@@ -215,13 +258,17 @@ export class AnomalyService {
    * « normaux » pour que l'IA cesse de les signaler. Le service IA ré-entraîne
    * et recharge son modèle. RG-10 : agit sur le modèle, pas sur les données.
    */
-  async retrain(): Promise<{
+  async retrain(campaignId: string): Promise<{
     retrained: boolean;
     falsePositivesUsed: number;
     trainingSize: number;
   }> {
     const falsePositives = await this.prisma.alert.findMany({
-      where: { scope: AlertScope.MERCHANT, status: AlertStatus.FALSE_POSITIVE },
+      where: {
+        campaignId,
+        scope: AlertScope.MERCHANT,
+        status: AlertStatus.FALSE_POSITIVE,
+      },
       select: { context: true },
     });
 
