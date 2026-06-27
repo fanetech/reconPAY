@@ -57,13 +57,14 @@ export function SeverityBadge({ severity }: { severity: string }) {
 }
 
 // Statut d'une alerte.
-const ALERT_STATUS: Record<string, string> = {
-  OPEN: 'Ouverte',
-  CONFIRMED: 'Confirmée',
-  FALSE_POSITIVE: 'Faux positif',
-  WATCHING: 'Surveillance',
+const ALERT_STATUS: Record<string, { label: string; variant: Variant }> = {
+  OPEN: { label: 'Ouverte', variant: 'secondary' },
+  CONFIRMED: { label: 'Confirmée', variant: 'destructive' },
+  FALSE_POSITIVE: { label: 'Faux positif', variant: 'muted' },
+  WATCHING: { label: 'Surveillance', variant: 'warning' },
 };
 
 export function AlertStatusBadge({ status }: { status: string }) {
-  return <Badge variant="outline">{ALERT_STATUS[status] ?? status}</Badge>;
+  const s = ALERT_STATUS[status] ?? { label: status, variant: 'secondary' as Variant };
+  return <Badge variant={s.variant}>{s.label}</Badge>;
 }

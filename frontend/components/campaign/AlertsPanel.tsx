@@ -46,6 +46,13 @@ export function AlertsPanel({
     if (res.ok) setAlerts(await res.json());
   }, [campaignId]);
 
+  // Met à jour le statut d'une alerte localement (retour visuel immédiat).
+  function onQualified(id: string, status: string) {
+    setAlerts((prev) =>
+      prev.map((a) => (a.id === id ? { ...a, status } : a)),
+    );
+  }
+
   useEffect(() => {
     void load();
   }, [load]);
@@ -127,8 +134,12 @@ export function AlertsPanel({
       {alerts.map((a) => {
         const ctx = a.context ?? {};
         const series = (ctx.series as { timestamp: string; value: number }[]) ?? [];
+        const qualified = a.status !== 'OPEN';
         return (
-          <Card key={a.id} className={`border-l-4 ${ACCENT[a.severity]}`}>
+          <Card
+            key={a.id}
+            className={`border-l-4 ${ACCENT[a.severity]} ${qualified ? 'opacity-60' : ''}`}
+          >
             <CardContent className="flex flex-wrap items-start justify-between gap-4 p-5">
               <div className="min-w-0 flex-1 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
@@ -146,7 +157,18 @@ export function AlertsPanel({
                 <p className="text-xs tabular-nums text-muted-foreground">
                   score {a.score} · {formatDate(a.detectedAt)}
                 </p>
-                <AlertActions id={a.id} role={role} />
+                {qualified ? (
+                  <p className="text-xs font-medium text-muted-foreground">
+                    ✓ Qualifiée — vous pouvez relancer la détection pour actualiser.
+                  </p>
+                ) : (
+                  <AlertActions
+                    id={a.id}
+                    status={a.status}
+                    role={role}
+                    onChanged={(s) => onQualified(a.id, s)}
+                  />
+                )}
               </div>
               {a.scope === 'CHANNEL' && series.length > 1 && (
                 <AlertSparkline
