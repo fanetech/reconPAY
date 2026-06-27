@@ -94,6 +94,10 @@ export function MatchManager({ campaignId }: { campaignId: string }) {
     }
   }
 
+  // Taux basé sur l'état réel des lignes (robuste aux re-runs), pas le dernier run.
+  const denom = (stats?.matched ?? 0) + (stats?.discrepancy ?? 0);
+  const rate = denom > 0 ? formatPercent((stats?.matched ?? 0) / denom) : '—';
+
   return (
     <div className="space-y-6">
       <Card>
@@ -122,7 +126,7 @@ export function MatchManager({ campaignId }: { campaignId: string }) {
       </Card>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat label="Taux (dernier run)" value={lastRun ? formatPercent(lastRun.autoMatchRate) : '—'} />
+        <Stat label="Taux de matching" value={rate} />
         <Stat label="Rapprochées" value={stats?.matched ?? '—'} />
         <Stat label="À traiter (LOADED)" value={stats?.loaded ?? '—'} />
         <Stat label="Écarts" value={stats?.openDiscrepancies ?? '—'} />
