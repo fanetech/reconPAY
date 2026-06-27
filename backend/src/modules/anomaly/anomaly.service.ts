@@ -28,6 +28,11 @@ export class AnomalyService {
    * RG-10 : aucune action corrective, on alerte seulement.
    */
   async runDetection(): Promise<{ created: number }> {
+    // Idempotence : on repart d'un état propre en supprimant les alertes encore
+    // OUVERTES (non qualifiées). Les alertes déjà qualifiées (CONFIRMED /
+    // FALSE_POSITIVE / WATCHING) sont conservées pour la traçabilité (RG-12).
+    await this.prisma.alert.deleteMany({ where: { status: 'OPEN' } });
+
     let created = 0;
     created += await this.detectChannels();
     created += await this.detectMerchants();
