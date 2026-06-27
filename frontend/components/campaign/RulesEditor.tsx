@@ -86,7 +86,93 @@ export function RulesEditor({
             </span>
           )}
         </div>
+
+        <RulesHelp />
       </CardContent>
     </Card>
+  );
+}
+
+/** Aide : explication de chaque règle de réconciliation. */
+function RulesHelp() {
+  const items: Array<{ key: string; label: string; desc: string }> = [
+    {
+      key: 'matchKeyFields',
+      label: 'Clé de rapprochement',
+      desc: "Champ(s) servant à associer une ligne de gauche à une ligne de droite (ex. la référence).",
+    },
+    {
+      key: 'stripPrefixes',
+      label: 'Préfixes à retirer',
+      desc: 'Préfixes ôtés de la clé avant comparaison (ex. « STL- » pour que STL-0001 corresponde à 0001).',
+    },
+    {
+      key: 'caseInsensitive',
+      label: 'Insensible à la casse',
+      desc: 'Ignore majuscules/minuscules dans la clé (ABC = abc).',
+    },
+    {
+      key: 'amountTolerance',
+      label: 'Tolérance de montant',
+      desc: 'Écart de montant accepté : EXACT (identique), FIXED (± un montant), PERCENT (± un pourcentage).',
+    },
+    {
+      key: 'considerFees',
+      label: 'Tenir compte des frais',
+      desc: "Compare le montant brut : une commission/frais connue n'est pas considérée comme un écart (RG-02).",
+    },
+    {
+      key: 'dateWindow',
+      label: 'Fenêtre de date',
+      desc: 'Délai maximal entre les deux lignes (en jours). businessDays = on ne compte que les jours ouvrés. Au-delà → écart « Délai ».',
+    },
+    {
+      key: 'cardinality',
+      label: 'Cardinalité',
+      desc: 'ONE_TO_ONE (1↔1), ONE_TO_MANY (un règlement groupe plusieurs transactions), MANY_TO_ONE.',
+    },
+    {
+      key: 'uniqueMatch',
+      label: 'Unicité',
+      desc: 'Une ligne déjà rapprochée ne peut pas être réutilisée (RG-05).',
+    },
+    {
+      key: 'detectDuplicates',
+      label: 'Détection de doublons',
+      desc: 'Plusieurs lignes pour la même clé → un appariement, les autres signalées comme doublon.',
+    },
+    {
+      key: 'statusMapping',
+      label: 'Correspondance de statuts',
+      desc: '(Validation externe) statut interne attendu face au statut du système externe.',
+    },
+    {
+      key: 'validation',
+      label: 'Critères de validation',
+      desc: '(Validation & export) seuil de montant, seuil de risque IA au-delà duquel une revue humaine est requise.',
+    },
+  ];
+
+  return (
+    <details className="rounded-md border bg-muted/30 p-3 text-sm">
+      <summary className="cursor-pointer font-medium text-foreground">
+        Que signifient ces règles ?
+      </summary>
+      <dl className="mt-3 space-y-2">
+        {items.map((it) => (
+          <div key={it.key} className="grid grid-cols-[10rem_1fr] gap-2">
+            <dt className="font-mono text-xs text-muted-foreground">{it.key}</dt>
+            <dd className="text-muted-foreground">
+              <span className="font-medium text-foreground">{it.label}.</span>{' '}
+              {it.desc}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-3 text-xs text-muted-foreground">
+        Les règles sont propres à la campagne et modifiables à tout moment
+        (sans toucher au code). L&apos;IA les lit pour cadrer ses suggestions.
+      </p>
+    </details>
   );
 }
