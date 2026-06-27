@@ -40,3 +40,16 @@ class FuzzyPair(BaseModel):
 
 class FuzzyMatchResponse(BaseModel):
     pairs: list[FuzzyPair]
+
+
+class RetrainRequest(BaseModel):
+    # Profils (features) issus du feedback à intégrer comme « normaux »
+    # (ex. faux positifs : volume, avg_amount, distinct_customers, night_ratio).
+    normal_samples: list[list[float]] = Field(default_factory=list)
+    contamination: float = 0.05
+
+
+class RetrainResponse(BaseModel):
+    retrained: bool
+    training_size: int
+    added_samples: int

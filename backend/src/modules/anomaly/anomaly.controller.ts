@@ -27,6 +27,14 @@ export class AnomalyController {
     return this.service.runDetection();
   }
 
+  /** Réentraîne le modèle à partir des qualifications (RG-12). */
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('ANOMALY_RETRAIN', 'Alert')
+  @Post('retrain')
+  retrain() {
+    return this.service.retrain();
+  }
+
   @Get()
   list(@Query('status') status?: AlertStatus) {
     return this.service.list(status);

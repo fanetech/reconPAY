@@ -10,6 +10,7 @@ from difflib import SequenceMatcher
 
 from fastapi import APIRouter
 
+from app.models.merchant_detector import detector
 from app.schemas.assist import (
     FuzzyMatchRequest,
     FuzzyMatchResponse,
@@ -17,6 +18,8 @@ from app.schemas.assist import (
     MappingRequest,
     MappingResponse,
     MappingSuggestion,
+    RetrainRequest,
+    RetrainResponse,
 )
 
 router = APIRouter(prefix="/ai", tags=["assist"])
@@ -96,3 +99,19 @@ def fuzzy_match(req: FuzzyMatchRequest) -> FuzzyMatchResponse:
                 )
             )
     return FuzzyMatchResponse(pairs=pairs)
+
+
+@router.post("/retrain/merchant", response_model=RetrainResponse)
+def retrain_merchant(req: RetrainRequest) -> RetrainResponse:
+    """
+    Réentraîne le détecteur marchand (Isolation Forest) en intégrant le feedback
+    humain (RG-12). Les FAUX POSITIFS qualifiés sont fournis comme profils
+    « normaux » supplémentaires → l'IA cesse de les signaler. Re-sérialise et
+    recharge le modèle. RG-10 : agit sur le modèle, jamais sur les transactions.
+    """
+    size = detector.retrain(req.normal_samples, req.contamination)
+    return RetrainResponse(
+        retrained=True,
+        training_size=size,
+        added_samples=len(req.normal_samples),
+    )

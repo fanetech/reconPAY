@@ -57,6 +57,36 @@ class MerchantDetector:
         os.makedirs(os.path.dirname(artifact), exist_ok=True)
         joblib.dump(model, artifact)
 
+    def retrain(
+        self,
+        normal_samples: list[list[float]],
+        contamination: float = 0.05,
+    ) -> int:
+        """
+        Réentraîne le modèle (RG-12) en ajoutant aux profils normaux de base les
+        exemples fournis par le feedback humain — typiquement les FAUX POSITIFS
+        ré-injectés comme « normaux » pour que l'IA ne les re-signale plus.
+        Re-sérialise l'artefact et recharge le modèle à chaud.
+        Retourne le nombre total d'exemples d'entraînement.
+        """
+        base = _generate_training_data()
+        if normal_samples:
+            extra = np.array(normal_samples, dtype=float)
+            x = np.vstack([base, extra])
+        else:
+            x = base
+        model = IsolationForest(
+            n_estimators=200,
+            contamination=max(0.005, min(0.2, contamination)),
+            random_state=42,
+        )
+        model.fit(x)
+        self.model = model
+        artifact = os.path.abspath(_ARTIFACT_PATH)
+        os.makedirs(os.path.dirname(artifact), exist_ok=True)
+        joblib.dump(model, artifact)
+        return int(x.shape[0])
+
     def detect(self, feats: MerchantFeatures) -> MerchantDetectionResponse:
         if self.model is None:
             self.load_or_train()

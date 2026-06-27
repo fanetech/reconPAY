@@ -107,4 +107,30 @@ export class AiClientService {
       return null;
     }
   }
+
+  /** Réentraîne le modèle marchand avec le feedback (RG-12). */
+  async retrainMerchant(
+    normalSamples: number[][],
+    contamination = 0.05,
+  ): Promise<{ retrained: boolean; training_size: number; added_samples: number } | null> {
+    try {
+      const { data } = await firstValueFrom(
+        this.http.post<{
+          retrained: boolean;
+          training_size: number;
+          added_samples: number;
+        }>(
+          `${this.baseUrl}/ai/retrain/merchant`,
+          { normal_samples: normalSamples, contamination },
+          { timeout: 15000 },
+        ),
+      );
+      return data;
+    } catch (e) {
+      this.logger.warn(
+        `retrainMerchant échec: ${e instanceof Error ? e.message : e}`,
+      );
+      return null;
+    }
+  }
 }

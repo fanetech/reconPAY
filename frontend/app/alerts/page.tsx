@@ -5,6 +5,7 @@ import { formatDate } from '@/lib/format';
 import { AlertActions } from '@/components/AlertActions';
 import { AlertSparkline } from '@/components/AlertSparkline';
 import { RunDetectionButton } from '@/components/RunDetectionButton';
+import { RetrainButton } from '@/components/RetrainButton';
 import { SeverityBadge, AlertStatusBadge } from '@/components/status-badges';
 import { Card, CardContent } from '@/components/ui/card';
 
@@ -44,7 +45,12 @@ export default async function AlertsPage() {
       <PageHeader
         title="Alertes d'anomalies"
         description="Détection IA — l'humain qualifie et décide (RG-10). Aucune action automatique."
-        actions={<RunDetectionButton />}
+        actions={
+          <div className="flex items-center gap-2">
+            <RetrainButton />
+            <RunDetectionButton />
+          </div>
+        }
       />
 
       <div className="space-y-4 p-8">

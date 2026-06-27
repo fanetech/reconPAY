@@ -207,4 +207,43 @@ export class AnomalyService {
       data: { status, qualifiedBy: user.userId },
     });
   }
+
+  /**
+   * Réentraînement du modèle marchand à partir du feedback humain (RG-12).
+   * Les alertes marchand qualifiées FALSE_POSITIVE sont des profils jugés
+   * normaux par l'humain : on réinjecte leurs features comme exemples
+   * « normaux » pour que l'IA cesse de les signaler. Le service IA ré-entraîne
+   * et recharge son modèle. RG-10 : agit sur le modèle, pas sur les données.
+   */
+  async retrain(): Promise<{
+    retrained: boolean;
+    falsePositivesUsed: number;
+    trainingSize: number;
+  }> {
+    const falsePositives = await this.prisma.alert.findMany({
+      where: { scope: AlertScope.MERCHANT, status: AlertStatus.FALSE_POSITIVE },
+      select: { context: true },
+    });
+
+    const order = ['volume', 'avg_amount', 'distinct_customers', 'night_ratio'];
+    const samples: number[][] = [];
+    for (const fp of falsePositives) {
+      const feats = (fp.context as { features?: Record<string, number> })?.features;
+      if (!feats) continue;
+      samples.push(order.map((k) => Number(feats[k] ?? 0)));
+    }
+
+    const res = await this.ai.retrainMerchant(samples);
+    if (!res) {
+      return { retrained: false, falsePositivesUsed: samples.length, trainingSize: 0 };
+    }
+    this.logger.log(
+      `Réentraînement marchand: ${samples.length} faux positifs réinjectés, ${res.training_size} exemples.`,
+    );
+    return {
+      retrained: res.retrained,
+      falsePositivesUsed: samples.length,
+      trainingSize: res.training_size,
+    };
+  }
 }

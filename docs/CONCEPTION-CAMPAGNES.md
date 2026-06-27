@@ -258,4 +258,131 @@ l'IA (RG-10).
 - **SQL/API** : surface de sécurité (credentials, lecture seule) — traiter avec soin.
 - **IA** : commencer par des heuristiques robustes (similarité, règles) avant des
   modèles lourds ; rester interprétable (cohérent avec le cahier).
+
+---
+
+## 10. Détection d'anomalies — les deux services IA (référence)
+
+La plateforme embarque **deux détecteurs distincts**, exposés par le service
+Python/FastAPI (`ai-service`). Le backend les appelle (module `anomaly`),
+stocke les `Alert` produites et les présente dans la page **Alertes**. Principe
+non négociable **RG-10** : l'IA **détecte et propose**, l'humain **qualifie et
+décide** ; aucune action corrective automatique ; le service IA n'écrit jamais
+en base.
+
+### 10.1. Détecteur « canal » — série temporelle (z-score robuste)
+
+**But** : repérer une **anomalie de volume** dans le temps pour une catégorie de
+canal (chute = incident/panne ; pic = fraude/bug). Fichier :
+`ai-service/app/models/channel_detector.py`.
+
+**Méthode (statistique, sans entraînement) :**
+1. Le backend agrège le **volume de transactions par heure** d'une catégorie
+   (SQL `date_trunc('hour', valueDate)` sur `LedgerEntry`) → une **série**.
+2. Le service calcule la **« normale »** sur l'historique (tous les points sauf
+   le dernier) :
+   - **médiane** = valeur typique (robuste aux extrêmes, contrairement à la moyenne) ;
+   - **MAD** (Median Absolute Deviation) = dispersion typique autour de la médiane ;
+   - **écart estimé** = `MAD × 1.4826` (constante reliant MAD à l'écart-type d'une loi normale).
+3. **Bande de normalité** = `médiane ± 3 × écart`.
+4. Le **dernier point** hors bande → **anomalie**.
+5. **z-score robuste** = `(observé − médiane) / écart` → score + criticité :
+   `|z| ≥ 3` → WARNING, `|z| ≥ 4` → CRITICAL.
+
+> Exemple réel : « volume observé=6, attendu≈1, z=5.0 » → 6 transactions dans une
+> heure alors que la normale est ~1 → hausse à 5 écarts → **CRITICAL**.
+
+**Pourquoi pas Prophet ?** Le cahier privilégie « simple + interprétable >
+complexe ». Cette méthode est légère (aucun entraînement, aucune dépendance
+lourde), **explicable** (chaque alerte se justifie en une phrase : valeur
+observée vs bande), et suffisante pour des chutes/pics de volume. Choix assumé,
+à présenter comme tel dans le mémoire.
+
+### 10.2. Détecteur « marchand / contrepartie » — Isolation Forest (ML)
+
+**But** : repérer un **profil de comportement atypique** (montants anormaux,
+activité nocturne suspecte…). Fichier :
+`ai-service/app/models/merchant_detector.py`. Algorithme : **Isolation Forest**
+(scikit-learn), non supervisé.
+
+**Features (4 dimensions par contrepartie) :**
+`volume` (nb de transactions), `avg_amount` (montant moyen),
+`distinct_customers`, `night_ratio` (part d'activité nocturne, heures < 6h).
+
+**Cycle de vie du modèle :**
+1. **Entraînement au démarrage** du service (FastAPI `lifespan`) sur ~2000
+   profils de marchands « normaux » générés de façon déterministe.
+2. Le modèle est **sérialisé** dans `ai-service/artifacts/merchant_iforest.joblib`.
+3. S'il existe au démarrage, il est **rechargé** au lieu d'être ré-entraîné.
+4. À chaque détection : le backend calcule les 4 features réelles
+   (SQL d'agrégation sur `LedgerEntry`) et le service renvoie
+   `is_anomaly` + `score` (plus bas = plus atypique).
+
+**Principe de l'Isolation Forest :** il construit des arbres qui « isolent » les
+points par coupes aléatoires. Un point atypique est isolé en **peu de coupes**
+(il est « loin » des autres) → score d'anomalie élevé. Avantage : pas besoin de
+données labellisées (non supervisé), rapide.
+
+### 10.3. Comparaison
+
+| | Canal (série temporelle) | Marchand (Isolation Forest) |
+|---|---|---|
+| Nature | Statistique (médiane/MAD) | Machine learning (scikit-learn) |
+| Entraînement | Aucun (calcul à la volée) | Oui, au démarrage, sérialisé `.joblib` |
+| Détecte | Pic/chute de volume dans le temps | Profil multi-critères atypique |
+| Interprétabilité | Très forte (z-score, bande) | Moyenne (score d'isolement) |
+| Entrée | Série horaire d'une catégorie | 4 features d'une contrepartie |
+
+### 10.4. Qualification humaine d'une alerte (CU-11)
+
+Chaque alerte porte 3 actions, qui changent son `status` (tracé dans l'audit) :
+
+| Action | Statut | Sens |
+|---|---|---|
+| **Confirmer** | `CONFIRMED` | vraie anomalie |
+| **Faux positif** | `FALSE_POSITIVE` | l'IA s'est trompée |
+| **Surveiller** | `WATCHING` | à garder à l'œil |
+
+### 10.5. Boucle d'apprentissage (RG-12) — état & cible
+
+**RG-12** : « la qualification d'une alerte alimente le réentraînement. »
+
+**État initial (lots IA précédents) :** les qualifications étaient seulement
+**stockées** (statut + audit), mais **non réinjectées** dans les modèles — la
+détection suivante ne tenait pas compte des « faux positifs » passés. La boucle
+était *conçue* (données persistées) mais *non branchée*.
+
+**Cible implémentée (réentraînement) :** la qualification influence désormais
+les détections futures, en restant interprétable et conforme à RG-10 (le
+réentraînement est déclenché par l'humain, pas une action corrective automatique
+sur les transactions) :
+
+1. **Mémoire de feedback** : à la qualification, on conserve les **features de
+   l'alerte** (le `context` de l'`Alert` contient déjà la série / les features).
+   - `FALSE_POSITIVE` → exemple « **à ne plus signaler** » (profil en réalité normal).
+   - `CONFIRMED` → exemple « **anomalie avérée** » (profil réellement atypique).
+2. **Réentraînement marchand (Isolation Forest)** : un endpoint/déclencheur
+   `POST /ai/retrain/merchant` reçoit les features normales connues + les
+   contre-exemples (faux positifs ré-injectés comme « normaux ») et **ré-entraîne**
+   le modèle, puis le **re-sérialise** (`.joblib`) et le recharge à chaud.
+3. **Ajustement canal (séries)** : le détecteur n'a pas de modèle entraîné ; le
+   feedback agit via un **seuil par catégorie** mémorisé (si une catégorie génère
+   des faux positifs répétés, on relève son seuil `k` → moins sensible).
+4. **Déclenchement** : bouton **« Réentraîner le modèle »** dans la page Alertes
+   (réservé analyste/superviseur), ou job planifié. Audité (RG-13).
+
+> Garde-fou RG-10 : le réentraînement modifie **le modèle de détection**, jamais
+> les transactions/règlements. Il ne corrige rien automatiquement ; il rend les
+> **futures suggestions** plus pertinentes. L'humain reste dans la boucle.
+
+### 10.6. Flux de bout en bout (récapitulatif)
+
+```
+LedgerEntry (canevas)
+  → backend agrège (séries par catégorie / features par contrepartie)
+  → appel service IA (/detect/channel, /detect/merchant)
+  → Alert stockées (criticité, contexte) — RG-11
+  → page Alertes : l'humain qualifie (CONFIRMED / FALSE_POSITIVE / WATCHING) — CU-11
+  → feedback mémorisé → réentraînement (/ai/retrain/merchant) — RG-12
+  → modèle rechargé → détections futures plus pertinentes
 ```
