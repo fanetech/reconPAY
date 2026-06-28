@@ -70,6 +70,8 @@ enum AlertStatus {
   CONFIRMED
   FALSE_POSITIVE
   WATCHING
+  ESCALATED
+  RESOLVED
 }
 
 // ── Refonte par campagnes (cf. docs/CONCEPTION-CAMPAGNES.md) ──
@@ -189,6 +191,9 @@ model Alert {
   detectedAt  DateTime      @default(now())
   status      AlertStatus   @default(OPEN)
   qualifiedBy String?
+  escalatedTo String? // superviseur destinataire de l'escalade
+  resolvedBy  String? // qui a clôturé l'investigation
+  note        String? // note d'investigation / suivi
   context     Json // données de contexte (série, position, seuils)
 
   qualifier User?     @relation("AlertQualifier", fields: [qualifiedBy], references: [id])

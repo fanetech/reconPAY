@@ -36,6 +36,30 @@ export class AnomalyController {
   ) {
     return this.service.qualify(id, status, user);
   }
+
+  /** Escalade d'une alerte confirmée vers un superviseur (note de suivi). */
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('ALERT_ESCALATE', 'Alert')
+  @Post(':id/escalate')
+  escalate(
+    @Param('id') id: string,
+    @Body('note') note: string | undefined,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.escalate(id, note, user);
+  }
+
+  /** Clôture d'une alerte escaladée (investigation terminée) : SUPERVISOR. */
+  @Roles(Role.SUPERVISOR)
+  @Audit('ALERT_RESOLVE', 'Alert')
+  @Post(':id/resolve')
+  resolve(
+    @Param('id') id: string,
+    @Body('note') note: string | undefined,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.resolveAlert(id, note, user);
+  }
 }
 
 // Endpoints scopés par campagne.

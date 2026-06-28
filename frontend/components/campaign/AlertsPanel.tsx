@@ -18,6 +18,7 @@ interface Alert {
   score: number;
   status: string;
   detectedAt: string;
+  note?: string | null;
   context: Record<string, unknown>;
 }
 
@@ -46,11 +47,11 @@ export function AlertsPanel({
     if (res.ok) setAlerts(await res.json());
   }, [campaignId]);
 
-  // Met à jour le statut d'une alerte localement (retour visuel immédiat).
+  // Met à jour le statut localement (retour immédiat) puis resynchronise
+  // depuis le serveur pour récupérer la note d'investigation éventuelle.
   function onQualified(id: string, status: string) {
-    setAlerts((prev) =>
-      prev.map((a) => (a.id === id ? { ...a, status } : a)),
-    );
+    setAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, status } : a)));
+    void load();
   }
 
   useEffect(() => {
@@ -134,7 +135,9 @@ export function AlertsPanel({
       {alerts.map((a) => {
         const ctx = a.context ?? {};
         const series = (ctx.series as { timestamp: string; value: number }[]) ?? [];
-        const qualified = a.status !== 'OPEN';
+        // États terminaux → carte estompée. Les états intermédiaires
+        // (confirmée, surveillance, escaladée) restent actifs.
+        const qualified = a.status === 'RESOLVED' || a.status === 'FALSE_POSITIVE';
         return (
           <Card
             key={a.id}
@@ -157,18 +160,17 @@ export function AlertsPanel({
                 <p className="text-xs tabular-nums text-muted-foreground">
                   score {a.score} · {formatDate(a.detectedAt)}
                 </p>
-                {qualified ? (
-                  <p className="text-xs font-medium text-muted-foreground">
-                    ✓ Qualifiée — vous pouvez relancer la détection pour actualiser.
+                {a.note && (
+                  <p className="rounded-md bg-muted/50 px-2 py-1 text-xs italic text-muted-foreground">
+                    📝 {a.note}
                   </p>
-                ) : (
-                  <AlertActions
-                    id={a.id}
-                    status={a.status}
-                    role={role}
-                    onChanged={(s) => onQualified(a.id, s)}
-                  />
                 )}
+                <AlertActions
+                  id={a.id}
+                  status={a.status}
+                  role={role}
+                  onChanged={(s) => onQualified(a.id, s)}
+                />
               </div>
               {a.scope === 'CHANNEL' && series.length > 1 && (
                 <AlertSparkline

@@ -1,4 +1,9 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   AlertScope,
   AlertSeverity,
@@ -248,6 +253,40 @@ export class AnomalyService {
     return this.prisma.alert.update({
       where: { id },
       data: { status, qualifiedBy: user.userId },
+    });
+  }
+
+  /**
+   * Escalade d'une alerte confirmée vers un superviseur, avec note
+   * d'investigation. RG-10 : ouvre un suivi humain, aucune action automatique
+   * sur les transactions.
+   */
+  async escalate(id: string, note: string | undefined, user: AuthUser) {
+    const alert = await this.get(id);
+    if (alert.status === AlertStatus.RESOLVED) {
+      throw new BadRequestException('Alerte déjà clôturée.');
+    }
+    return this.prisma.alert.update({
+      where: { id },
+      data: {
+        status: AlertStatus.ESCALATED,
+        escalatedTo: null, // file commune des superviseurs
+        note: note ?? alert.note,
+        qualifiedBy: alert.qualifiedBy ?? user.userId,
+      },
+    });
+  }
+
+  /** Clôture d'une alerte escaladée (investigation terminée) — superviseur. */
+  async resolveAlert(id: string, note: string | undefined, user: AuthUser) {
+    const alert = await this.get(id);
+    return this.prisma.alert.update({
+      where: { id },
+      data: {
+        status: AlertStatus.RESOLVED,
+        resolvedBy: user.userId,
+        note: note ?? alert.note,
+      },
     });
   }
 
