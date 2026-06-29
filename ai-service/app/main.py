@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from app.models.merchant_detector import detector
 from app.routers.detect import router as detect_router
 from app.routers.assist import router as assist_router
+from app.routers.demo_api import router as demo_api_router
 from app.schemas.health import HealthResponse
 
 
@@ -36,6 +37,7 @@ app = FastAPI(
 
 app.include_router(detect_router)
 app.include_router(assist_router)
+app.include_router(demo_api_router)
 
 
 @app.get("/health", response_model=HealthResponse, tags=["health"])
