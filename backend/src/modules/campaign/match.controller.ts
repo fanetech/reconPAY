@@ -48,6 +48,21 @@ export class MatchController {
     return this.service.listDiscrepancies(campaignId);
   }
 
+  /** Export CSV des écarts (détails + explication). */
+  @Audit('CAMPAIGN_EXPORT_DISCREPANCIES', 'Campaign')
+  @Get('discrepancies-export.csv')
+  async exportDiscrepancies(
+    @Param('campaignId') campaignId: string,
+    @Res() res: Response,
+  ) {
+    const csv = await this.service.exportDiscrepancies(campaignId);
+    res.set({
+      'Content-Type': 'text/csv',
+      'Content-Disposition': 'attachment; filename="ecarts.csv"',
+    });
+    res.send(csv);
+  }
+
   @Get('stats')
   stats(@Param('campaignId') campaignId: string) {
     return this.service.stats(campaignId);

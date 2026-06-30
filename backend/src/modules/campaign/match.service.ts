@@ -227,12 +227,90 @@ export class MatchService {
     return rows.map((r) => r.category).filter(Boolean);
   }
 
+  /**
+   * Écarts enrichis des détails des lignes concernées (côté gauche/droite) :
+   * référence, montant, date, catégorie, contrepartie.
+   */
   async listDiscrepancies(campaignId: string) {
-    return this.prisma.campaignDiscrepancy.findMany({
+    const discrepancies = await this.prisma.campaignDiscrepancy.findMany({
       where: { campaignId },
       orderBy: { createdAt: 'desc' },
-      take: 300,
+      take: 500,
     });
+
+    // Charge en une fois toutes les entrées référencées par les écarts.
+    const ids = discrepancies
+      .flatMap((d) => [d.leftEntryId, d.rightEntryId])
+      .filter((x): x is string => Boolean(x));
+    const entries = ids.length
+      ? await this.prisma.ledgerEntry.findMany({
+          where: { id: { in: ids } },
+          select: {
+            id: true,
+            externalRef: true,
+            amount: true,
+            valueDate: true,
+            category: true,
+            counterparty: true,
+          },
+        })
+      : [];
+    const byId = new Map(entries.map((e) => [e.id, e]));
+
+    return discrepancies.map((d) => ({
+      ...d,
+      left: d.leftEntryId ? (byId.get(d.leftEntryId) ?? null) : null,
+      right: d.rightEntryId ? (byId.get(d.rightEntryId) ?? null) : null,
+    }));
+  }
+
+  /** Export CSV des écarts d'une campagne, avec détails et explication. */
+  async exportDiscrepancies(campaignId: string): Promise<string> {
+    const rows = await this.listDiscrepancies(campaignId);
+    const header = [
+      'TYPE',
+      'STATUT',
+      'REF_GAUCHE',
+      'MONTANT_GAUCHE',
+      'DATE_GAUCHE',
+      'REF_DROITE',
+      'MONTANT_DROITE',
+      'DATE_DROITE',
+      'ECART_MONTANT',
+      'CATEGORIE',
+      'CONTREPARTIE',
+      'EXPLICATION',
+    ].join(',');
+
+    const esc = (v: unknown) => {
+      const s = v === null || v === undefined ? '' : String(v);
+      return /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+
+    const lines = rows.map((d) => {
+      const l = d.left;
+      const r = d.right;
+      return [
+        d.type,
+        d.status,
+        l?.externalRef ?? '',
+        l ? l.amount.toString() : '',
+        l ? l.valueDate.toISOString() : '',
+        r?.externalRef ?? '',
+        r ? r.amount.toString() : '',
+        r ? r.valueDate.toISOString() : '',
+        d.amountGap !== null && d.amountGap !== undefined
+          ? d.amountGap.toString()
+          : '',
+        l?.category ?? r?.category ?? '',
+        l?.counterparty ?? r?.counterparty ?? '',
+        d.comment ?? '',
+      ]
+        .map(esc)
+        .join(',');
+    });
+
+    return [header, ...lines].join('\n');
   }
 
   /**

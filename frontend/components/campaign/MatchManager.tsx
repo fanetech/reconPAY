@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { Play, Loader2 } from 'lucide-react';
+import { Play, Loader2, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -21,7 +21,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { DiscrepancyTypeBadge } from '@/components/status-badges';
-import { formatFcfa, formatPercent } from '@/lib/format';
+import { formatFcfa, formatPercent, formatDate } from '@/lib/format';
 
 interface Stats {
   matched: number;
@@ -29,12 +29,21 @@ interface Stats {
   loaded: number;
   openDiscrepancies: number;
 }
+interface EntryRef {
+  externalRef: string;
+  amount: string;
+  valueDate: string;
+  category: string | null;
+  counterparty: string | null;
+}
 interface Discrepancy {
   id: string;
   type: string;
   suggestedType: string | null;
   amountGap: string | null;
   comment: string | null;
+  left: EntryRef | null;
+  right: EntryRef | null;
 }
 interface Run {
   id: string;
@@ -133,10 +142,19 @@ export function MatchManager({ campaignId }: { campaignId: string }) {
       </div>
 
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="text-base">
             Écarts détectés ({discrepancies.length})
           </CardTitle>
+          {discrepancies.length > 0 && (
+            <Button variant="outline" size="sm" asChild>
+              <a
+                href={`/api/backend/campaigns/${campaignId}/match/discrepancies-export.csv`}
+              >
+                <Download className="h-4 w-4" /> Exporter (CSV)
+              </a>
+            </Button>
+          )}
         </CardHeader>
         <CardContent>
           <div className="rounded-lg border">
@@ -144,15 +162,41 @@ export function MatchManager({ campaignId }: { campaignId: string }) {
               <TableHeader>
                 <TableRow>
                   <TableHead>Type</TableHead>
+                  <TableHead>Transaction (gauche)</TableHead>
+                  <TableHead>Contrepartie (droite)</TableHead>
                   <TableHead className="text-right">Écart</TableHead>
-                  <TableHead>Commentaire</TableHead>
+                  <TableHead>Explication</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {discrepancies.slice(0, 100).map((d) => (
+                {discrepancies.slice(0, 200).map((d) => (
                   <TableRow key={d.id}>
                     <TableCell>
                       <DiscrepancyTypeBadge type={d.suggestedType ?? d.type} />
+                    </TableCell>
+                    <TableCell>
+                      {d.left ? (
+                        <div className="leading-tight">
+                          <div className="font-mono text-xs">{d.left.externalRef}</div>
+                          <div className="text-xs tabular-nums text-muted-foreground">
+                            {formatFcfa(d.left.amount)} · {formatDate(d.left.valueDate)}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {d.right ? (
+                        <div className="leading-tight">
+                          <div className="font-mono text-xs">{d.right.externalRef}</div>
+                          <div className="text-xs tabular-nums text-muted-foreground">
+                            {formatFcfa(d.right.amount)} · {formatDate(d.right.valueDate)}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {formatFcfa(d.amountGap)}
@@ -162,7 +206,7 @@ export function MatchManager({ campaignId }: { campaignId: string }) {
                 ))}
                 {discrepancies.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={3} className="py-8 text-center text-muted-foreground">
+                    <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
                       Aucun écart. Lancez un rapprochement.
                     </TableCell>
                   </TableRow>
