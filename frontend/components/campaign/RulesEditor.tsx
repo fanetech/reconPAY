@@ -17,7 +17,8 @@ import {
 
 /** Forme des règles éditées (sous-ensemble typé + reste libre en JSON). */
 interface Rules {
-  strategies?: { normalization?: boolean; aiSuggestion?: boolean; manual?: boolean };
+  strategy?: 'NORMALIZATION' | 'MANUAL';
+  aiAssist?: boolean;
   manualKeys?: { left?: string[]; right?: string[] };
   matchKeyFields?: string[];
   stripPrefixes?: string[];
@@ -199,7 +200,7 @@ function FormMode({
   data: Rules;
   patch: (next: Partial<Rules>) => void;
 }) {
-  const strat = data.strategies ?? {};
+  const strategy = data.strategy ?? 'NORMALIZATION';
   const manualKeys = data.manualKeys ?? {};
   const amountTol = data.amountTolerance ?? { mode: 'EXACT', value: 0 };
   const dateWindow = data.dateWindow ?? { days: 2, businessDays: true };
@@ -210,40 +211,42 @@ function FormMode({
 
   return (
     <div className="space-y-6">
-      {/* Stratégies */}
+      {/* Stratégie (choix exclusif) */}
       <section className="space-y-3">
-        <h4 className="text-sm font-semibold">Stratégies de rapprochement</h4>
+        <h4 className="text-sm font-semibold">Stratégie de rapprochement</h4>
         <p className="text-xs text-muted-foreground">
-          Activables indépendamment et combinables : la normalisation s’applique
-          d’abord, l’IA propose sur le reste, l’appariement manuel traite le
-          résidu.
+          Une seule stratégie à la fois. L’aide IA propose des appariements
+          flous, au besoin, sur le résidu de la stratégie choisie (l’humain
+          valide — RG-10).
         </p>
-        <div className="grid gap-2 sm:grid-cols-3">
-          <Toggle
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Radio
             label="Normalisation"
-            hint="Rapprochement déterministe par clé normalisée (existant)."
-            checked={strat.normalization !== false}
-            onChange={(v) =>
-              patch({ strategies: { ...strat, normalization: v } })
-            }
+            hint="Rapprochement déterministe par clé normalisée (montant/date)."
+            checked={strategy === 'NORMALIZATION'}
+            onSelect={() => patch({ strategy: 'NORMALIZATION' })}
           />
-          <Toggle
-            label="Suggestion par IA"
-            hint="Propositions d’appariements flous (l’humain confirme)."
-            checked={strat.aiSuggestion !== false}
-            onChange={(v) => patch({ strategies: { ...strat, aiSuggestion: v } })}
-          />
-          <Toggle
+          <Radio
             label="Appariement manuel"
-            hint="Apparier à la main les lignes non résolues."
-            checked={strat.manual !== false}
-            onChange={(v) => patch({ strategies: { ...strat, manual: v } })}
+            hint="Apparier à la main, clés définies par côté."
+            checked={strategy === 'MANUAL'}
+            onSelect={() => patch({ strategy: 'MANUAL' })}
           />
         </div>
+        <Toggle
+          label="Aide IA"
+          hint={
+            strategy === 'MANUAL'
+              ? 'Pré-suggère des paires à confirmer.'
+              : 'Suggère des appariements sur les écarts restants.'
+          }
+          checked={data.aiAssist !== false}
+          onChange={(v) => patch({ aiAssist: v })}
+        />
       </section>
 
-      {/* Clés manuelles */}
-      {strat.manual !== false && (
+      {/* Clés manuelles (stratégie MANUAL) */}
+      {strategy === 'MANUAL' && (
         <section className="space-y-3 rounded-md border bg-muted/30 p-3">
           <h4 className="text-sm font-semibold">Clés d’appariement manuel</h4>
           <p className="text-xs text-muted-foreground">
@@ -442,6 +445,43 @@ function Field({
   );
 }
 
+/** Bouton radio (choix exclusif), sans dépendance externe. */
+function Radio({
+  label,
+  hint,
+  checked,
+  onSelect,
+}: {
+  label: string;
+  hint?: string;
+  checked: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={checked}
+      onClick={onSelect}
+      className={`flex w-full items-start gap-3 rounded-md border p-3 text-left transition-colors ${
+        checked ? 'border-primary bg-primary/5' : 'hover:bg-muted/50'
+      }`}
+    >
+      <span
+        className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
+          checked ? 'border-primary' : 'border-muted-foreground/40'
+        }`}
+      >
+        {checked && <span className="h-2 w-2 rounded-full bg-primary" />}
+      </span>
+      <span className="space-y-0.5">
+        <span className="block text-sm font-medium">{label}</span>
+        {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
+      </span>
+    </button>
+  );
+}
+
 /** Interrupteur (toggle) accessible, sans dépendance externe. */
 function Toggle({
   label,
@@ -485,9 +525,14 @@ function Toggle({
 function RulesHelp() {
   const items: Array<{ key: string; label: string; desc: string }> = [
     {
-      key: 'strategies',
-      label: 'Stratégies',
-      desc: 'Active/désactive indépendamment : normalisation (déterministe), suggestion IA (flou), appariement manuel. Elles se combinent.',
+      key: 'strategy',
+      label: 'Stratégie',
+      desc: 'Choix exclusif : NORMALIZATION (rapprochement déterministe) ou MANUAL (appariement à la main).',
+    },
+    {
+      key: 'aiAssist',
+      label: 'Aide IA',
+      desc: 'Suggestions d’appariements flous au besoin sur le résidu de la stratégie active (écarts restants ou paires à confirmer). L’humain valide (RG-10).',
     },
     {
       key: 'manualKeys',

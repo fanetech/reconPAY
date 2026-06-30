@@ -6,13 +6,15 @@ import { CampaignType } from '@prisma/client';
  * par l'IA pour cadrer ses suggestions.
  */
 export interface MatchingRules {
-  // ---- Stratégies de rapprochement (activables indépendamment) ----
-  strategies: {
-    normalization: boolean; // rapprochement déterministe par clé normalisée
-    aiSuggestion: boolean; // proposition d'appariements flous par l'IA
-    manual: boolean; // appariement manuel (clés définies par côté)
-  };
-  // Clés d'appariement manuel par côté (mode manuel).
+  // ---- Stratégie de rapprochement (choix exclusif) ----
+  // NORMALIZATION : rapprochement déterministe par clé normalisée.
+  // MANUAL : appariement à la main (clés définies par côté).
+  strategy: 'NORMALIZATION' | 'MANUAL';
+  // Aide IA au besoin : suggestions d'appariements flous sur le RÉSIDU de la
+  // stratégie active (écarts restants en NORMALIZATION, paires à confirmer en
+  // MANUAL). L'humain valide toujours (RG-10).
+  aiAssist: boolean;
+  // Clés d'appariement manuel par côté (stratégie MANUAL).
   manualKeys: {
     left: string[];
     right: string[];
@@ -47,7 +49,8 @@ export interface MatchingRules {
 }
 
 const COMMON: MatchingRules = {
-  strategies: { normalization: true, aiSuggestion: true, manual: true },
+  strategy: 'NORMALIZATION',
+  aiAssist: true,
   manualKeys: { left: ['externalRef'], right: ['externalRef'] },
   matchKeyFields: ['externalRef'],
   stripPrefixes: [],

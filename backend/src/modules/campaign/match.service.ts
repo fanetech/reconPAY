@@ -40,8 +40,9 @@ export class MatchService {
       select: { rules: true },
     });
     const rules = campaign?.rules as unknown as MatchingRules | undefined;
-    // Stratégie « Suggestion par IA » désactivée → aucune proposition.
-    if (rules?.strategies && rules.strategies.aiSuggestion === false) return [];
+    // Aide IA désactivée → aucune proposition (les suggestions ne servent que
+    // de complément à la stratégie active : résidu d'écarts / paires à confirmer).
+    if (rules && rules.aiAssist === false) return [];
     const { left, right } = await this.unmatched(campaignId);
     const toLite = (e: { id: string; externalRef: string; amount: bigint }) => ({
       id: e.id,
@@ -143,9 +144,9 @@ export class MatchService {
 
     // Le type de campagne choisit le moteur. VALIDATION_EXPORT n'a pas de RIGHT
     // (validation directe, cf. validateExport()).
-    // Stratégie « Normalisation » désactivée → pas de rapprochement déterministe :
-    // les lignes restent LOADED et passent à l'IA / l'appariement manuel.
-    const normalizationOn = rules.strategies?.normalization !== false;
+    // Stratégie MANUAL → pas de rapprochement déterministe : les lignes restent
+    // LOADED et sont appariées à la main (avec aide IA si activée).
+    const normalizationOn = rules.strategy !== 'MANUAL';
     const outcome: MatchOutcome = !normalizationOn
       ? { matches: [], discrepancies: [], matchedLeftIds: [], matchedRightIds: [] }
       : campaign.type === CampaignType.EXTERNAL_VALIDATION
