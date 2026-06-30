@@ -6,6 +6,18 @@ import { CampaignType } from '@prisma/client';
  * par l'IA pour cadrer ses suggestions.
  */
 export interface MatchingRules {
+  // ---- Stratégies de rapprochement (activables indépendamment) ----
+  strategies: {
+    normalization: boolean; // rapprochement déterministe par clé normalisée
+    aiSuggestion: boolean; // proposition d'appariements flous par l'IA
+    manual: boolean; // appariement manuel (clés définies par côté)
+  };
+  // Clés d'appariement manuel par côté (mode manuel).
+  manualKeys: {
+    left: string[];
+    right: string[];
+  };
+
   // ---- Communes à tous les rapprochements ----
   matchKeyFields: string[]; // champs servant de clé de rapprochement
   stripPrefixes: string[]; // préfixes à retirer de la clé (ex. "STL-")
@@ -35,6 +47,8 @@ export interface MatchingRules {
 }
 
 const COMMON: MatchingRules = {
+  strategies: { normalization: true, aiSuggestion: true, manual: true },
+  manualKeys: { left: ['externalRef'], right: ['externalRef'] },
   matchKeyFields: ['externalRef'],
   stripPrefixes: [],
   caseInsensitive: true,

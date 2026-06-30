@@ -11,6 +11,7 @@ import { AiClientService } from '../../ai/ai-client.service';
 import { MatchingRules } from './rules/default-rules';
 import {
   EntryLite,
+  MatchOutcome,
   runExternalValidation,
   runMatching,
 } from './matching/campaign-matcher';
@@ -34,6 +35,13 @@ export class MatchService {
    * appariées. RG-10 : propositions scorées, l'humain confirme via matchManual.
    */
   async aiSuggestions(campaignId: string) {
+    const campaign = await this.prisma.campaign.findUnique({
+      where: { id: campaignId },
+      select: { rules: true },
+    });
+    const rules = campaign?.rules as unknown as MatchingRules | undefined;
+    // Stratégie « Suggestion par IA » désactivée → aucune proposition.
+    if (rules?.strategies && rules.strategies.aiSuggestion === false) return [];
     const { left, right } = await this.unmatched(campaignId);
     const toLite = (e: { id: string; externalRef: string; amount: bigint }) => ({
       id: e.id,
@@ -135,8 +143,12 @@ export class MatchService {
 
     // Le type de campagne choisit le moteur. VALIDATION_EXPORT n'a pas de RIGHT
     // (validation directe, cf. validateExport()).
-    const outcome =
-      campaign.type === CampaignType.EXTERNAL_VALIDATION
+    // Stratégie « Normalisation » désactivée → pas de rapprochement déterministe :
+    // les lignes restent LOADED et passent à l'IA / l'appariement manuel.
+    const normalizationOn = rules.strategies?.normalization !== false;
+    const outcome: MatchOutcome = !normalizationOn
+      ? { matches: [], discrepancies: [], matchedLeftIds: [], matchedRightIds: [] }
+      : campaign.type === CampaignType.EXTERNAL_VALIDATION
         ? runExternalValidation(left, right, rules)
         : runMatching(left, right, rules);
 

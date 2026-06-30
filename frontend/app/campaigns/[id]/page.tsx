@@ -3,7 +3,6 @@ import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { AppShell, PageHeader } from '@/components/app-shell';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RulesEditor } from '@/components/campaign/RulesEditor';
 import { ImportManager } from '@/components/campaign/ImportManager';
@@ -22,16 +21,6 @@ export const dynamic = 'force-dynamic';
 
 const BACKEND_URL =
   process.env.BACKEND_INTERNAL_URL ?? 'http://localhost:3001';
-
-function Soon({ lot }: { lot: string }) {
-  return (
-    <Card>
-      <CardContent className="py-12 text-center text-sm text-muted-foreground">
-        Disponible au {lot}.
-      </CardContent>
-    </Card>
-  );
-}
 
 export default async function CampaignDetailPage({
   params,
@@ -79,8 +68,6 @@ export default async function CampaignDetailPage({
             <TabsTrigger value="sources">Sources</TabsTrigger>
             <TabsTrigger value="import">Import</TabsTrigger>
             <TabsTrigger value="match">Rapprochement</TabsTrigger>
-            <TabsTrigger value="manual">Manuel &amp; IA</TabsTrigger>
-            <TabsTrigger value="discrepancies">Écarts</TabsTrigger>
             <TabsTrigger value="alerts">
               Alertes
               {openAlerts > 0 && (
@@ -99,20 +86,15 @@ export default async function CampaignDetailPage({
             <ImportManager campaignId={c.id} />
           </TabsContent>
           <TabsContent value="match">
-            {c.type === 'VALIDATION_EXPORT' ? (
-              <div className="space-y-6">
+            <div className="space-y-6">
+              {c.type === 'VALIDATION_EXPORT' && (
                 <ValidationExport campaignId={c.id} />
-                <MatchManager campaignId={c.id} />
-              </div>
-            ) : (
+              )}
+              {/* Rapprochement automatique (run, stats, écarts détaillés + export). */}
               <MatchManager campaignId={c.id} />
-            )}
-          </TabsContent>
-          <TabsContent value="manual">
-            <ManualMatch campaignId={c.id} />
-          </TabsContent>
-          <TabsContent value="discrepancies">
-            <MatchManager campaignId={c.id} />
+              {/* Appariement manuel + suggestions IA sur les lignes non résolues. */}
+              <ManualMatch campaignId={c.id} />
+            </div>
           </TabsContent>
           <TabsContent value="alerts">
             <AlertsPanel campaignId={c.id} role={user!.role} />
