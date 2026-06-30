@@ -44,7 +44,12 @@ export function ValidationExport({ campaignId }: { campaignId: string }) {
           </Button>
           <Button variant="outline" asChild>
             <a href={`/api/backend/campaigns/${campaignId}/match/export.csv`}>
-              <Download className="h-4 w-4" /> Exporter la liste validée (CSV)
+              <Download className="h-4 w-4" /> Liste validée (CSV)
+            </a>
+          </Button>
+          <Button variant="outline" asChild>
+            <a href={`/api/backend/campaigns/${campaignId}/match/export.xlsx`}>
+              <Download className="h-4 w-4" /> Liste validée (Excel)
             </a>
           </Button>
         </div>

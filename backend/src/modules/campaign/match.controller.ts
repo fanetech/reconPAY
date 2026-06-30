@@ -63,6 +63,22 @@ export class MatchController {
     res.send(csv);
   }
 
+  /** Export Excel des écarts (détails + explication). */
+  @Audit('CAMPAIGN_EXPORT_DISCREPANCIES', 'Campaign')
+  @Get('discrepancies-export.xlsx')
+  async exportDiscrepanciesExcel(
+    @Param('campaignId') campaignId: string,
+    @Res() res: Response,
+  ) {
+    const buffer = await this.service.exportDiscrepanciesExcel(campaignId);
+    res.set({
+      'Content-Type':
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': 'attachment; filename="ecarts.xlsx"',
+    });
+    res.send(buffer);
+  }
+
   @Get('stats')
   stats(@Param('campaignId') campaignId: string) {
     return this.service.stats(campaignId);
@@ -126,5 +142,21 @@ export class MatchController {
       'Content-Disposition': 'attachment; filename="liste-validee.csv"',
     });
     res.send(csv);
+  }
+
+  // Export de la liste validée (Excel).
+  @Audit('CAMPAIGN_EXPORT', 'Campaign')
+  @Get('export.xlsx')
+  async exportXlsx(
+    @Param('campaignId') campaignId: string,
+    @Res() res: Response,
+  ) {
+    const buffer = await this.service.exportValidatedExcel(campaignId);
+    res.set({
+      'Content-Type':
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': 'attachment; filename="liste-validee.xlsx"',
+    });
+    res.send(buffer);
   }
 }

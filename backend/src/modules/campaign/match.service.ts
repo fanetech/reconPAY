@@ -14,6 +14,7 @@ import {
   runExternalValidation,
   runMatching,
 } from './matching/campaign-matcher';
+import { toCsv, toExcel } from './export.util';
 
 export interface RunScope {
   category?: string;
@@ -265,8 +266,11 @@ export class MatchService {
   }
 
   /** Export CSV des écarts d'une campagne, avec détails et explication. */
-  async exportDiscrepancies(campaignId: string): Promise<string> {
-    const rows = await this.listDiscrepancies(campaignId);
+  /** Données tabulaires des écarts (en-têtes + lignes), base des exports. */
+  private async discrepancyTable(
+    campaignId: string,
+  ): Promise<{ header: string[]; rows: (string | number)[][] }> {
+    const data = await this.listDiscrepancies(campaignId);
     const header = [
       'TYPE',
       'STATUT',
@@ -280,37 +284,38 @@ export class MatchService {
       'CATEGORIE',
       'CONTREPARTIE',
       'EXPLICATION',
-    ].join(',');
-
-    const esc = (v: unknown) => {
-      const s = v === null || v === undefined ? '' : String(v);
-      return /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
-
-    const lines = rows.map((d) => {
+    ];
+    const rows = data.map((d) => {
       const l = d.left;
       const r = d.right;
       return [
         d.type,
         d.status,
         l?.externalRef ?? '',
-        l ? l.amount.toString() : '',
+        l ? Number(l.amount) : '',
         l ? l.valueDate.toISOString() : '',
         r?.externalRef ?? '',
-        r ? r.amount.toString() : '',
+        r ? Number(r.amount) : '',
         r ? r.valueDate.toISOString() : '',
         d.amountGap !== null && d.amountGap !== undefined
-          ? d.amountGap.toString()
+          ? Number(d.amountGap)
           : '',
         l?.category ?? r?.category ?? '',
         l?.counterparty ?? r?.counterparty ?? '',
         d.comment ?? '',
-      ]
-        .map(esc)
-        .join(',');
+      ];
     });
+    return { header, rows };
+  }
 
-    return [header, ...lines].join('\n');
+  async exportDiscrepancies(campaignId: string): Promise<string> {
+    const { header, rows } = await this.discrepancyTable(campaignId);
+    return toCsv(header, rows);
+  }
+
+  async exportDiscrepanciesExcel(campaignId: string): Promise<Buffer> {
+    const { header, rows } = await this.discrepancyTable(campaignId);
+    return toExcel('Écarts', header, rows);
   }
 
   /**
@@ -391,9 +396,11 @@ export class MatchService {
     return { validated: validIds.length, toReview: reviewIds.length };
   }
 
-  /** Exporte la liste validée (entrées MATCHED) en CSV. */
-  async exportValidated(campaignId: string): Promise<string> {
-    const rows = await this.prisma.ledgerEntry.findMany({
+  /** Données tabulaires de la liste validée (entrées MATCHED). */
+  private async validatedTable(
+    campaignId: string,
+  ): Promise<{ header: string[]; rows: (string | number)[][] }> {
+    const entries = await this.prisma.ledgerEntry.findMany({
       where: { campaignId, side: LedgerSide.LEFT, status: LedgerStatus.MATCHED },
       orderBy: { valueDate: 'asc' },
       select: {
@@ -405,12 +412,28 @@ export class MatchService {
         category: true,
       },
     });
-    const header = 'REFERENCE,AMOUNT,CURRENCY,VALUE_DATE,COUNTERPARTY,CATEGORY';
-    const lines = rows.map(
-      (r) =>
-        `${r.externalRef},${r.amount.toString()},${r.currency},${r.valueDate.toISOString()},${r.counterparty ?? ''},${r.category ?? ''}`,
-    );
-    return [header, ...lines].join('\n');
+    const header = ['REFERENCE', 'AMOUNT', 'CURRENCY', 'VALUE_DATE', 'COUNTERPARTY', 'CATEGORY'];
+    const rows = entries.map((r) => [
+      r.externalRef,
+      Number(r.amount),
+      r.currency,
+      r.valueDate.toISOString(),
+      r.counterparty ?? '',
+      r.category ?? '',
+    ]);
+    return { header, rows };
+  }
+
+  /** Exporte la liste validée en CSV. */
+  async exportValidated(campaignId: string): Promise<string> {
+    const { header, rows } = await this.validatedTable(campaignId);
+    return toCsv(header, rows);
+  }
+
+  /** Exporte la liste validée en Excel. */
+  async exportValidatedExcel(campaignId: string): Promise<Buffer> {
+    const { header, rows } = await this.validatedTable(campaignId);
+    return toExcel('Liste validée', header, rows);
   }
 
   // ─────────────── Mode un à un (appariement manuel) ───────────────

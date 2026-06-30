@@ -147,13 +147,18 @@ export function MatchManager({ campaignId }: { campaignId: string }) {
             Écarts détectés ({discrepancies.length})
           </CardTitle>
           {discrepancies.length > 0 && (
-            <Button variant="outline" size="sm" asChild>
-              <a
-                href={`/api/backend/campaigns/${campaignId}/match/discrepancies-export.csv`}
-              >
-                <Download className="h-4 w-4" /> Exporter (CSV)
-              </a>
-            </Button>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" asChild>
+                <a href={`/api/backend/campaigns/${campaignId}/match/discrepancies-export.csv`}>
+                  <Download className="h-4 w-4" /> CSV
+                </a>
+              </Button>
+              <Button variant="outline" size="sm" asChild>
+                <a href={`/api/backend/campaigns/${campaignId}/match/discrepancies-export.xlsx`}>
+                  <Download className="h-4 w-4" /> Excel
+                </a>
+              </Button>
+            </div>
           )}
         </CardHeader>
         <CardContent>
