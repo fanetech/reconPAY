@@ -91,6 +91,19 @@ async function main(): Promise<void> {
       value: 48,
       description: "Délai avant escalade automatique d'un écart non traité (RG-09).",
     },
+    {
+      key: 'alerting.rules',
+      value: [
+        { metric: 'autoMatchRate', operator: 'LT', threshold: 0.5, severity: 'CRITICAL' },
+        { metric: 'autoMatchRate', operator: 'LT', threshold: 0.8, severity: 'WARNING' },
+        { metric: 'failureRateByCategory', operator: 'GT', threshold: 0.2, severity: 'CRITICAL' },
+        { metric: 'failureRateByCategory', operator: 'GT', threshold: 0.1, severity: 'WARNING' },
+        { metric: 'openDiscrepancies', operator: 'GT', threshold: 10, severity: 'WARNING' },
+        { metric: 'avgLatencyDays', operator: 'GT', threshold: 2, severity: 'INFO' },
+      ],
+      description:
+        "Règles d'alerte par seuils : métrique, opérateur (GT/GTE/LT/LTE/EQ), seuil, criticité, fenêtre en minutes (windowMinutes). Évaluées par campagne sur les indicateurs.",
+    },
   ];
   for (const r of rules) {
     await prisma.ruleConfig.upsert({

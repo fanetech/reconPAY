@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { Gauge, Loader2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { AlertActions } from '@/components/AlertActions';
 import { AlertSparkline } from '@/components/AlertSparkline';
@@ -10,7 +12,7 @@ import type { Role } from '@/lib/auth';
 
 interface Alert {
   id: string;
-  scope: 'CHANNEL' | 'MERCHANT';
+  scope: 'CAMPAIGN' | 'CHANNEL' | 'MERCHANT';
   targetId: string;
   severity: 'INFO' | 'WARNING' | 'CRITICAL';
   status: string;
@@ -34,6 +36,8 @@ export function AlertsPanel({
   role: Role;
 }) {
   const [alerts, setAlerts] = useState<Alert[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/backend/campaigns/${campaignId}/alerts`, {
@@ -53,17 +57,49 @@ export function AlertsPanel({
     void load();
   }, [load]);
 
+  async function evaluate() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await fetch(`/api/backend/campaigns/${campaignId}/alerts/run`, {
+        method: 'POST',
+      });
+      const d = await res.json();
+      if (res.ok) setMsg(`${d.created} alerte(s) déclenchée(s).`);
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const canAct = role === 'ANALYST' || role === 'SUPERVISOR';
+
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        Alertes générées par le moteur de règles et de seuils — le système
-        détecte et alerte, l’humain qualifie et décide (RG-10).
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          Alertes générées par le moteur de règles et de seuils — le système
+          détecte et alerte, l’humain qualifie et décide (RG-10).
+        </p>
+        {canAct && (
+          <div className="flex items-center gap-2">
+            {msg && <span className="text-sm text-muted-foreground">{msg}</span>}
+            <Button onClick={evaluate} disabled={busy}>
+              {busy ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Gauge className="h-4 w-4" />
+              )}
+              Évaluer les seuils
+            </Button>
+          </div>
+        )}
+      </div>
 
       {alerts.length === 0 && (
         <Card>
           <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            Aucune alerte pour cette campagne.
+            Aucune alerte. Lancez une évaluation des seuils.
           </CardContent>
         </Card>
       )}
@@ -84,9 +120,11 @@ export function AlertsPanel({
                 <div className="flex flex-wrap items-center gap-2">
                   <SeverityBadge severity={a.severity} />
                   <span className="text-sm font-medium">
-                    {a.scope === 'CHANNEL'
-                      ? `Canal ${String(ctx.channelCode ?? a.targetId)}`
-                      : `Contrepartie ${String(ctx.merchantExternalId ?? a.targetId)}`}
+                    {a.scope === 'CAMPAIGN'
+                      ? 'Campagne'
+                      : a.scope === 'CHANNEL'
+                        ? `Canal ${String(ctx.category ?? ctx.channelCode ?? a.targetId)}`
+                        : `Contrepartie ${String(ctx.merchantExternalId ?? a.targetId)}`}
                   </span>
                   <AlertStatusBadge status={a.status} />
                 </div>

@@ -1,0 +1,95 @@
+import { AlertSeverity } from '@prisma/client';
+
+/**
+ * Règles d'alerte par seuils, stockées dans RuleConfig (clé `alerting.rules`)
+ * et paramétrables SANS modification du code (ENF-15) via l'écran Admin.
+ */
+
+export type AlertOperator = 'GT' | 'GTE' | 'LT' | 'LTE' | 'EQ';
+
+/** Métriques évaluables (produites par le moteur d'indicateurs). */
+export type AlertMetric =
+  | 'autoMatchRate' // taux de rapprochement auto de la campagne [0..1]
+  | 'failureRateByCategory' // taux d'échec par canal/catégorie [0..1]
+  | 'openDiscrepancies' // nombre d'écarts ouverts
+  | 'avgLatencyDays'; // latence moyenne gauche↔droite (jours)
+
+export interface AlertRule {
+  metric: AlertMetric;
+  operator: AlertOperator;
+  threshold: number;
+  severity: AlertSeverity;
+  // Fenêtre de persistance (minutes) : la condition doit rester vraie pendant
+  // cette durée avant de déclencher (0 ou absent = immédiat).
+  windowMinutes?: number;
+}
+
+export const ALERT_RULES_CONFIG_KEY = 'alerting.rules';
+
+export const ALERT_RULES_DESCRIPTION =
+  "Règles d'alerte par seuils : métrique, opérateur (GT/GTE/LT/LTE/EQ), seuil, criticité, fenêtre en minutes. Évaluées par campagne sur les indicateurs calculés.";
+
+/** Règles proposées par défaut (modifiables dans Admin → Règles). */
+export const DEFAULT_ALERT_RULES: AlertRule[] = [
+  { metric: 'autoMatchRate', operator: 'LT', threshold: 0.5, severity: AlertSeverity.CRITICAL },
+  { metric: 'autoMatchRate', operator: 'LT', threshold: 0.8, severity: AlertSeverity.WARNING },
+  { metric: 'failureRateByCategory', operator: 'GT', threshold: 0.2, severity: AlertSeverity.CRITICAL },
+  { metric: 'failureRateByCategory', operator: 'GT', threshold: 0.1, severity: AlertSeverity.WARNING },
+  { metric: 'openDiscrepancies', operator: 'GT', threshold: 10, severity: AlertSeverity.WARNING },
+  { metric: 'avgLatencyDays', operator: 'GT', threshold: 2, severity: AlertSeverity.INFO },
+];
+
+export function compare(
+  value: number,
+  operator: AlertOperator,
+  threshold: number,
+): boolean {
+  switch (operator) {
+    case 'GT':
+      return value > threshold;
+    case 'GTE':
+      return value >= threshold;
+    case 'LT':
+      return value < threshold;
+    case 'LTE':
+      return value <= threshold;
+    case 'EQ':
+      return value === threshold;
+  }
+}
+
+const OPERATOR_LABEL: Record<AlertOperator, string> = {
+  GT: '>',
+  GTE: '≥',
+  LT: '<',
+  LTE: '≤',
+  EQ: '=',
+};
+
+const METRIC_LABEL: Record<AlertMetric, string> = {
+  autoMatchRate: 'Taux de rapprochement auto',
+  failureRateByCategory: "Taux d'échec",
+  openDiscrepancies: "Écarts ouverts",
+  avgLatencyDays: 'Latence moyenne (jours)',
+};
+
+const isRate = (m: AlertMetric): boolean =>
+  m === 'autoMatchRate' || m === 'failureRateByCategory';
+
+function formatValue(metric: AlertMetric, v: number): string {
+  return isRate(metric) ? `${Math.round(v * 1000) / 10} %` : String(v);
+}
+
+/** Explication lisible d'une alerte (affichée telle quelle dans l'UI). */
+export function explain(
+  rule: AlertRule,
+  observed: number,
+  category?: string,
+): string {
+  const target = category ? ` du canal ${category}` : '';
+  return (
+    `${METRIC_LABEL[rule.metric]}${target} à ${formatValue(rule.metric, observed)} ` +
+    `(${OPERATOR_LABEL[rule.operator]} seuil ${formatValue(rule.metric, rule.threshold)})` +
+    (rule.windowMinutes ? `, persistant depuis ${rule.windowMinutes} min` : '')
+  );
+}

@@ -55,6 +55,7 @@ enum DiscrepancyStatus {
 }
 
 enum AlertScope {
+  CAMPAIGN
   CHANNEL
   MERCHANT
 }

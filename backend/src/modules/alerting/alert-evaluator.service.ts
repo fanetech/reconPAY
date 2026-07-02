@@ -1,0 +1,217 @@
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
+import { AlertScope, AlertSeverity, Prisma } from '@prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import { RedisService } from '../../redis/redis.service';
+import {
+  CampaignIndicators,
+  IndicatorsService,
+} from '../indicators/indicators.service';
+import {
+  ALERT_RULES_CONFIG_KEY,
+  ALERT_RULES_DESCRIPTION,
+  AlertRule,
+  DEFAULT_ALERT_RULES,
+  compare,
+  explain,
+} from './alert-rules';
+
+/**
+ * Moteur d'alertes par règles/seuils : parcourt les indicateurs calculés et
+ * déclenche une Alert quand une règle est satisfaite. Les seuils sont lus
+ * depuis RuleConfig (paramétrables sans code, ENF-15). RG-10 : le moteur
+ * détecte et alerte, il ne prend AUCUNE action corrective automatique.
+ */
+
+interface Candidate {
+  scope: AlertScope;
+  targetId: string;
+  rule: AlertRule;
+  observed: number;
+  category?: string;
+}
+
+const SEVERITY_RANK: Record<AlertSeverity, number> = {
+  CRITICAL: 0,
+  WARNING: 1,
+  INFO: 2,
+};
+
+@Injectable()
+export class AlertEvaluatorService {
+  private readonly logger = new Logger(AlertEvaluatorService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly redis: RedisService,
+    private readonly indicators: IndicatorsService,
+  ) {}
+
+  /** Règles depuis RuleConfig ; crée l'entrée par défaut si absente. */
+  async loadRules(): Promise<AlertRule[]> {
+    const row = await this.prisma.ruleConfig.findUnique({
+      where: { key: ALERT_RULES_CONFIG_KEY },
+    });
+    if (row) return row.value as unknown as AlertRule[];
+    const created = await this.prisma.ruleConfig.create({
+      data: {
+        key: ALERT_RULES_CONFIG_KEY,
+        value: DEFAULT_ALERT_RULES as unknown as Prisma.InputJsonValue,
+        description: ALERT_RULES_DESCRIPTION,
+      },
+    });
+    return created.value as unknown as AlertRule[];
+  }
+
+  /**
+   * Évalue les règles sur les indicateurs (recalculés) d'une campagne et
+   * matérialise les alertes. Idempotent : les alertes OUVERTES de la campagne
+   * sont recalculées ; les alertes qualifiées sont conservées.
+   */
+  async evaluate(campaignId: string): Promise<{ created: number }> {
+    const campaign = await this.prisma.campaign.findUnique({
+      where: { id: campaignId },
+      select: { id: true },
+    });
+    if (!campaign) throw new NotFoundException('Campagne introuvable.');
+
+    const [rules, ind] = await Promise.all([
+      this.loadRules(),
+      this.indicators.refresh(campaignId),
+    ]);
+
+    // 1. Conditions satisfaites (avec fenêtre de persistance éventuelle).
+    const raw: Candidate[] = [];
+    for (const rule of rules) {
+      raw.push(...this.evaluateRule(rule, ind));
+    }
+    const candidates: Candidate[] = [];
+    for (const c of raw) {
+      if (await this.persistedLongEnough(campaignId, c)) candidates.push(c);
+    }
+
+    // 2. Une seule alerte par (scope, cible, métrique) : la plus critique.
+    const byKey = new Map<string, Candidate>();
+    for (const c of candidates) {
+      const key = `${c.scope}:${c.targetId}:${c.rule.metric}`;
+      const prev = byKey.get(key);
+      if (!prev || SEVERITY_RANK[c.rule.severity] < SEVERITY_RANK[prev.rule.severity]) {
+        byKey.set(key, c);
+      }
+    }
+
+    // 3. Recalcul propre : on remplace les alertes encore OUVERTES ; les
+    //    qualifiées (confirmée, faux positif, surveillance, escaladée…) restent.
+    await this.prisma.alert.deleteMany({ where: { campaignId, status: 'OPEN' } });
+
+    // Ne pas dupliquer une alerte déjà qualifiée et non close sur la même cible.
+    const active = await this.prisma.alert.findMany({
+      where: { campaignId, status: { in: ['CONFIRMED', 'WATCHING', 'ESCALATED'] } },
+      select: { scope: true, targetId: true, metric: true },
+    });
+    const activeKeys = new Set(
+      active.map((a) => `${a.scope}:${a.targetId}:${a.metric}`),
+    );
+
+    let created = 0;
+    for (const [key, c] of byKey) {
+      if (activeKeys.has(key)) continue;
+      await this.prisma.alert.create({
+        data: {
+          campaignId,
+          scope: c.scope,
+          targetId: c.targetId,
+          metric: c.rule.metric,
+          severity: c.rule.severity,
+          context: {
+            metric: c.rule.metric,
+            operator: c.rule.operator,
+            threshold: c.rule.threshold,
+            observed: c.observed,
+            windowMinutes: c.rule.windowMinutes ?? 0,
+            category: c.category ?? null,
+            explanation: explain(c.rule, c.observed, c.category),
+          } as Prisma.InputJsonValue,
+        },
+      });
+      created++;
+    }
+
+    this.logger.log(`Évaluation campagne ${campaignId}: ${created} alerte(s).`);
+    return { created };
+  }
+
+  /** Applique une règle aux indicateurs → candidats (0, 1 ou N par catégorie). */
+  private evaluateRule(rule: AlertRule, ind: CampaignIndicators): Candidate[] {
+    if (rule.metric === 'failureRateByCategory') {
+      return ind.volumeByCategory
+        .filter((c) => compare(c.failureRate, rule.operator, rule.threshold))
+        .map((c) => ({
+          scope: AlertScope.CHANNEL,
+          targetId: c.category,
+          rule,
+          observed: c.failureRate,
+          category: c.category,
+        }));
+    }
+
+    const value =
+      rule.metric === 'autoMatchRate'
+        ? ind.autoMatchRate
+        : rule.metric === 'openDiscrepancies'
+          ? ind.openDiscrepancies
+          : ind.avgLatencyDays;
+    if (value === null || value === undefined) return [];
+    if (!compare(value, rule.operator, rule.threshold)) return [];
+    return [
+      {
+        scope: AlertScope.CAMPAIGN,
+        targetId: ind.campaignId,
+        rule,
+        observed: value,
+      },
+    ];
+  }
+
+  /**
+   * Fenêtre de persistance : la condition doit rester vraie pendant
+   * `windowMinutes` (première observation mémorisée dans Redis) avant de
+   * déclencher. Sans fenêtre — ou si Redis est indisponible — déclenchement
+   * immédiat (dégradation gracieuse).
+   */
+  private async persistedLongEnough(
+    campaignId: string,
+    c: Candidate,
+  ): Promise<boolean> {
+    const windowMs = (c.rule.windowMinutes ?? 0) * 60_000;
+    if (windowMs <= 0) return true;
+
+    const key = `alerting:firstSeen:${campaignId}:${c.scope}:${c.targetId}:${c.rule.metric}:${c.rule.operator}:${c.rule.threshold}`;
+    const firstSeen = await this.redis.getJson<number>(key);
+    const now = Date.now();
+    if (firstSeen === null) {
+      // Première observation : on mémorise (TTL généreux) sans déclencher.
+      await this.redis.setJson(key, now, Math.ceil((windowMs / 1000) * 4));
+      return false;
+    }
+    return now - firstSeen >= windowMs;
+  }
+
+  /** Évaluation planifiée pour toutes les campagnes ayant des données. */
+  @Cron(CronExpression.EVERY_10_MINUTES)
+  async scheduled(): Promise<void> {
+    try {
+      const campaigns = await this.prisma.campaign.findMany({
+        where: { entries: { some: { status: { not: 'STAGED' } } } },
+        select: { id: true },
+      });
+      for (const c of campaigns) {
+        await this.evaluate(c.id);
+      }
+    } catch (e) {
+      this.logger.error(
+        `Échec de l'évaluation planifiée: ${e instanceof Error ? e.message : e}`,
+      );
+    }
+  }
+}

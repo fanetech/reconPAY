@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { AlertStatus, Role } from '@prisma/client';
 import { AlertingService } from './alerting.service';
+import { AlertEvaluatorService } from './alert-evaluator.service';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { Audit } from '../../common/decorators/audit.decorator';
 import {
@@ -65,7 +66,18 @@ export class AlertingController {
 // Endpoints scopés par campagne.
 @Controller('campaigns/:campaignId/alerts')
 export class CampaignAlertingController {
-  constructor(private readonly service: AlertingService) {}
+  constructor(
+    private readonly service: AlertingService,
+    private readonly evaluator: AlertEvaluatorService,
+  ) {}
+
+  /** Évalue les règles/seuils sur les indicateurs de la campagne. */
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('ALERT_EVALUATE', 'Alert')
+  @Post('run')
+  run(@Param('campaignId') campaignId: string) {
+    return this.evaluator.evaluate(campaignId);
+  }
 
   @Get()
   list(
