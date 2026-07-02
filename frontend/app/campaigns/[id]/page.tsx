@@ -10,6 +10,7 @@ import { MatchManager } from '@/components/campaign/MatchManager';
 import { ValidationExport } from '@/components/campaign/ValidationExport';
 import { ManualMatch } from '@/components/campaign/ManualMatch';
 import { AlertsPanel } from '@/components/campaign/AlertsPanel';
+import { IndicatorsPanel } from '@/components/campaign/IndicatorsPanel';
 import { getCurrentUser } from '@/lib/auth';
 import {
   CAMPAIGN_STATUS_LABEL,
@@ -68,6 +69,7 @@ export default async function CampaignDetailPage({
             <TabsTrigger value="sources">Sources</TabsTrigger>
             <TabsTrigger value="import">Import</TabsTrigger>
             <TabsTrigger value="match">Rapprochement</TabsTrigger>
+            <TabsTrigger value="indicators">Pilotage</TabsTrigger>
             <TabsTrigger value="alerts">
               Alertes
               {openAlerts > 0 && (
@@ -95,6 +97,9 @@ export default async function CampaignDetailPage({
               {/* Appariement manuel + suggestions par similarité sur les lignes non résolues. */}
               <ManualMatch campaignId={c.id} />
             </div>
+          </TabsContent>
+          <TabsContent value="indicators">
+            <IndicatorsPanel campaignId={c.id} />
           </TabsContent>
           <TabsContent value="alerts">
             <AlertsPanel campaignId={c.id} role={user!.role} />

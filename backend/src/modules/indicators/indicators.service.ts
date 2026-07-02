@@ -1,0 +1,165 @@
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import { RedisService } from '../../redis/redis.service';
+
+/**
+ * Moteur d'indicateurs de pilotage (KPI) par campagne : calcul à intervalle
+ * régulier + à la demande, mis en cache dans Redis pour un affichage temps
+ * quasi-réel (ENF-03). Système déterministe : chaque valeur est une agrégation
+ * SQL directe du registre, sans modèle statistique.
+ */
+
+export interface CategoryIndicator {
+  category: string;
+  count: number;
+  amount: string; // BigInt sérialisé
+  failureRate: number; // part de lignes en écart [0..1]
+}
+
+export interface CampaignIndicators {
+  campaignId: string;
+  generatedAt: string;
+  autoMatchRate: number; // rapprochées / (rapprochées + écarts) [0..1]
+  counts: {
+    matched: number;
+    discrepancy: number;
+    unmatched: number;
+    loaded: number;
+  };
+  volumeByCategory: CategoryIndicator[];
+  avgLatencyDays: number | null; // délai moyen gauche↔droite des paires rapprochées
+  openDiscrepancies: number;
+  avgResolutionHours: number | null; // délai moyen de traitement des écarts clos
+}
+
+const CACHE_TTL = 60; // secondes (rafraîchissement ≤ 1 min)
+
+@Injectable()
+export class IndicatorsService {
+  private readonly logger = new Logger(IndicatorsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly redis: RedisService,
+  ) {}
+
+  private cacheKey(campaignId: string): string {
+    return `indicators:${campaignId}`;
+  }
+
+  /** Indicateurs d'une campagne (cache Redis, TTL 60 s). */
+  async get(campaignId: string): Promise<CampaignIndicators> {
+    const cached = await this.redis.getJson<CampaignIndicators>(
+      this.cacheKey(campaignId),
+    );
+    if (cached) return cached;
+    return this.refresh(campaignId);
+  }
+
+  /** Recalcule et met en cache les indicateurs d'une campagne. */
+  async refresh(campaignId: string): Promise<CampaignIndicators> {
+    const campaign = await this.prisma.campaign.findUnique({
+      where: { id: campaignId },
+      select: { id: true },
+    });
+    if (!campaign) throw new NotFoundException('Campagne introuvable.');
+
+    const data = await this.compute(campaignId);
+    await this.redis.setJson(this.cacheKey(campaignId), data, CACHE_TTL);
+    return data;
+  }
+
+  /** Recalcul planifié pour toutes les campagnes ayant des données. */
+  @Cron(CronExpression.EVERY_5_MINUTES)
+  async scheduledRefresh(): Promise<void> {
+    try {
+      const campaigns = await this.prisma.campaign.findMany({
+        where: { entries: { some: { status: { not: 'STAGED' } } } },
+        select: { id: true },
+      });
+      for (const c of campaigns) {
+        await this.refresh(c.id);
+      }
+      this.logger.log(`Indicateurs recalculés pour ${campaigns.length} campagne(s).`);
+    } catch (e) {
+      this.logger.error(
+        `Échec du recalcul planifié: ${e instanceof Error ? e.message : e}`,
+      );
+    }
+  }
+
+  private async compute(campaignId: string): Promise<CampaignIndicators> {
+    const [matched, discrepancy, unmatched, loaded, openDiscrepancies] =
+      await Promise.all([
+        this.prisma.ledgerEntry.count({ where: { campaignId, status: 'MATCHED' } }),
+        this.prisma.ledgerEntry.count({ where: { campaignId, status: 'DISCREPANCY' } }),
+        this.prisma.ledgerEntry.count({ where: { campaignId, status: 'UNMATCHED' } }),
+        this.prisma.ledgerEntry.count({ where: { campaignId, status: 'LOADED' } }),
+        this.prisma.campaignDiscrepancy.count({
+          where: { campaignId, status: { in: ['OPEN', 'IN_PROGRESS', 'ESCALATED'] } },
+        }),
+      ]);
+
+    // Volumes + taux d'échec par catégorie (canal).
+    const categoryRows = await this.prisma.$queryRaw<
+      Array<{ category: string; count: bigint; amount: bigint; failed: bigint }>
+    >(Prisma.sql`
+      SELECT COALESCE("category", 'Sans catégorie') AS category,
+             COUNT(*)::bigint AS count,
+             COALESCE(SUM("amount"), 0)::bigint AS amount,
+             COUNT(*) FILTER (WHERE "status" = 'DISCREPANCY')::bigint AS failed
+      FROM "LedgerEntry"
+      WHERE "campaignId" = ${campaignId} AND "status" <> 'STAGED'
+      GROUP BY 1
+      ORDER BY count DESC
+    `);
+
+    // Latence moyenne (jours) entre les deux côtés des paires rapprochées.
+    const latencyRows = await this.prisma.$queryRaw<
+      Array<{ days: number | null }>
+    >(Prisma.sql`
+      SELECT AVG(ABS(EXTRACT(EPOCH FROM (r."valueDate" - l."valueDate")))) / 86400.0 AS days
+      FROM "MatchResult" m
+      JOIN "LedgerEntry" l ON l."id" = m."leftEntryId"
+      JOIN "LedgerEntry" r ON r."id" = m."rightEntryId"
+      WHERE m."campaignId" = ${campaignId}
+    `);
+
+    // Délai moyen de traitement (heures) des écarts clos.
+    const resolutionRows = await this.prisma.$queryRaw<
+      Array<{ hours: number | null }>
+    >(Prisma.sql`
+      SELECT AVG(EXTRACT(EPOCH FROM ("updatedAt" - "createdAt"))) / 3600.0 AS hours
+      FROM "CampaignDiscrepancy"
+      WHERE "campaignId" = ${campaignId} AND "status" IN ('RESOLVED', 'DISCARDED')
+    `);
+
+    const denom = matched + discrepancy;
+    const round = (v: number, d = 4) => Math.round(v * 10 ** d) / 10 ** d;
+
+    return {
+      campaignId,
+      generatedAt: new Date().toISOString(),
+      autoMatchRate: denom > 0 ? round(matched / denom) : 0,
+      counts: { matched, discrepancy, unmatched, loaded },
+      volumeByCategory: categoryRows.map((r) => ({
+        category: r.category,
+        count: Number(r.count),
+        amount: r.amount.toString(),
+        failureRate:
+          Number(r.count) > 0 ? round(Number(r.failed) / Number(r.count)) : 0,
+      })),
+      avgLatencyDays:
+        latencyRows[0]?.days !== null && latencyRows[0]?.days !== undefined
+          ? round(Number(latencyRows[0].days), 2)
+          : null,
+      openDiscrepancies,
+      avgResolutionHours:
+        resolutionRows[0]?.hours !== null && resolutionRows[0]?.hours !== undefined
+          ? round(Number(resolutionRows[0].hours), 2)
+          : null,
+    };
+  }
+}

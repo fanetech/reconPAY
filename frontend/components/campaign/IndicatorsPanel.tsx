@@ -1,0 +1,170 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { RefreshCw, Loader2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { formatFcfa, formatPercent } from '@/lib/format';
+
+interface CategoryIndicator {
+  category: string;
+  count: number;
+  amount: string;
+  failureRate: number;
+}
+
+interface Indicators {
+  generatedAt: string;
+  autoMatchRate: number;
+  counts: { matched: number; discrepancy: number; unmatched: number; loaded: number };
+  volumeByCategory: CategoryIndicator[];
+  avgLatencyDays: number | null;
+  openDiscrepancies: number;
+  avgResolutionHours: number | null;
+}
+
+/** Indicateurs de pilotage de la campagne (KPI, rafraîchis toutes les 60 s). */
+export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
+  const [data, setData] = useState<Indicators | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    const res = await fetch(`/api/backend/campaigns/${campaignId}/indicators`, {
+      cache: 'no-store',
+    });
+    if (res.ok) setData(await res.json());
+  }, [campaignId]);
+
+  useEffect(() => {
+    void load();
+    const t = setInterval(() => void load(), 60_000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  async function refresh() {
+    setBusy(true);
+    try {
+      const res = await fetch(
+        `/api/backend/campaigns/${campaignId}/indicators/refresh`,
+        { method: 'POST' },
+      );
+      if (res.ok) setData(await res.json());
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          Indicateurs calculés sur le registre de la campagne (cache 60 s).
+          {data && (
+            <span className="ml-1 text-xs">
+              Générés à {new Date(data.generatedAt).toLocaleTimeString('fr-FR')}.
+            </span>
+          )}
+        </p>
+        <Button variant="outline" size="sm" onClick={refresh} disabled={busy}>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+          Recalculer
+        </Button>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Kpi
+          label="Taux de rapprochement auto"
+          value={data ? formatPercent(data.autoMatchRate) : '—'}
+        />
+        <Kpi label="Écarts ouverts" value={data?.openDiscrepancies ?? '—'} />
+        <Kpi
+          label="Latence moyenne"
+          value={
+            data?.avgLatencyDays !== null && data?.avgLatencyDays !== undefined
+              ? `${data.avgLatencyDays} j`
+              : '—'
+          }
+        />
+        <Kpi
+          label="Délai moyen de traitement"
+          value={
+            data?.avgResolutionHours !== null && data?.avgResolutionHours !== undefined
+              ? `${data.avgResolutionHours} h`
+              : '—'
+          }
+        />
+      </div>
+
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Kpi label="Rapprochées" value={data?.counts.matched ?? '—'} />
+        <Kpi label="En écart" value={data?.counts.discrepancy ?? '—'} />
+        <Kpi label="Non appariées" value={data?.counts.unmatched ?? '—'} />
+        <Kpi label="À traiter (LOADED)" value={data?.counts.loaded ?? '—'} />
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Volumes et taux d’échec par canal</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="rounded-lg border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Canal / catégorie</TableHead>
+                  <TableHead className="text-right">Volume</TableHead>
+                  <TableHead className="text-right">Montant</TableHead>
+                  <TableHead className="text-right">Taux d’échec</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(data?.volumeByCategory ?? []).map((c) => (
+                  <TableRow key={c.category}>
+                    <TableCell>{c.category}</TableCell>
+                    <TableCell className="text-right tabular-nums">{c.count}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatFcfa(c.amount)}
+                    </TableCell>
+                    <TableCell
+                      className={`text-right tabular-nums ${
+                        c.failureRate >= 0.2 ? 'text-destructive' : ''
+                      }`}
+                    >
+                      {formatPercent(c.failureRate)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {(!data || data.volumeByCategory.length === 0) && (
+                  <TableRow>
+                    <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
+                      Aucune donnée. Chargez des fichiers puis lancez un rapprochement.
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function Kpi({ label, value }: { label: string; value: string | number }) {
+  return (
+    <Card>
+      <CardContent className="p-5">
+        <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
+        <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
+      </CardContent>
+    </Card>
+  );
+}
