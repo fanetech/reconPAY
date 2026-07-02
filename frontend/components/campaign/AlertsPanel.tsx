@@ -1,8 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Radar, Brain, Loader2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { AlertActions } from '@/components/AlertActions';
 import { AlertSparkline } from '@/components/AlertSparkline';
@@ -15,7 +13,6 @@ interface Alert {
   scope: 'CHANNEL' | 'MERCHANT';
   targetId: string;
   severity: 'INFO' | 'WARNING' | 'CRITICAL';
-  score: number;
   status: string;
   detectedAt: string;
   note?: string | null;
@@ -28,7 +25,7 @@ const ACCENT: Record<string, string> = {
   INFO: 'border-l-muted-foreground',
 };
 
-/** Détection + alertes d'UNE campagne (réutilisé page Alertes et onglet campagne). */
+/** Alertes d'UNE campagne (réutilisé page Alertes et onglet campagne). */
 export function AlertsPanel({
   campaignId,
   role,
@@ -37,11 +34,9 @@ export function AlertsPanel({
   role: Role;
 }) {
   const [alerts, setAlerts] = useState<Alert[]>([]);
-  const [busy, setBusy] = useState<null | 'detect' | 'retrain'>(null);
-  const [msg, setMsg] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/backend/campaigns/${campaignId}/anomalies`, {
+    const res = await fetch(`/api/backend/campaigns/${campaignId}/alerts`, {
       cache: 'no-store',
     });
     if (res.ok) setAlerts(await res.json());
@@ -58,76 +53,17 @@ export function AlertsPanel({
     void load();
   }, [load]);
 
-  async function detect() {
-    setBusy('detect');
-    setMsg(null);
-    try {
-      const res = await fetch(`/api/backend/campaigns/${campaignId}/anomalies/run`, {
-        method: 'POST',
-      });
-      const d = await res.json();
-      if (res.ok) setMsg(`${d.created} alerte(s) détectée(s).`);
-      await load();
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function retrain() {
-    setBusy('retrain');
-    setMsg(null);
-    try {
-      const res = await fetch(`/api/backend/campaigns/${campaignId}/anomalies/retrain`, {
-        method: 'POST',
-      });
-      const d = await res.json();
-      if (res.ok)
-        setMsg(
-          d.retrained
-            ? `Modèle réentraîné (${d.falsePositivesUsed} faux positif(s) intégré(s)).`
-            : 'Service IA indisponible.',
-        );
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  const canAct = role === 'ANALYST' || role === 'SUPERVISOR';
-
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">
-          Détection IA sur le registre de la campagne — l’humain qualifie et
-          décide (RG-10).
-        </p>
-        {canAct && (
-          <div className="flex items-center gap-2">
-            {msg && <span className="text-sm text-muted-foreground">{msg}</span>}
-            <Button variant="outline" onClick={retrain} disabled={busy !== null}>
-              {busy === 'retrain' ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Brain className="h-4 w-4" />
-              )}
-              Réentraîner
-            </Button>
-            <Button onClick={detect} disabled={busy !== null}>
-              {busy === 'detect' ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Radar className="h-4 w-4" />
-              )}
-              Lancer la détection
-            </Button>
-          </div>
-        )}
-      </div>
+      <p className="text-sm text-muted-foreground">
+        Alertes générées par le moteur de règles et de seuils — le système
+        détecte et alerte, l’humain qualifie et décide (RG-10).
+      </p>
 
       {alerts.length === 0 && (
         <Card>
           <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            Aucune alerte. Lancez la détection.
+            Aucune alerte pour cette campagne.
           </CardContent>
         </Card>
       )}
@@ -158,7 +94,7 @@ export function AlertsPanel({
                   {String(ctx.explanation ?? '')}
                 </p>
                 <p className="text-xs tabular-nums text-muted-foreground">
-                  score {a.score} · {formatDate(a.detectedAt)}
+                  {formatDate(a.detectedAt)}
                 </p>
                 {a.note && (
                   <p className="rounded-md bg-muted/50 px-2 py-1 text-xs italic text-muted-foreground">

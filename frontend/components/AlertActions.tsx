@@ -41,7 +41,7 @@ export function AlertActions({
   async function call(path: string, body: Record<string, unknown>, newStatus: string) {
     setBusy(newStatus);
     try {
-      const res = await fetch(`/api/backend/anomalies/${id}/${path}`, {
+      const res = await fetch(`/api/backend/alerts/${id}/${path}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),

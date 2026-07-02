@@ -14,7 +14,7 @@ export default async function DashboardPage() {
     <AppShell>
       <PageHeader
         title="Tableau de bord"
-        description="Pilotage temps quasi-réel de la réconciliation et des anomalies."
+        description="Pilotage temps quasi-réel de la réconciliation et des alertes."
         actions={
           <>
             <Button variant="outline" asChild>

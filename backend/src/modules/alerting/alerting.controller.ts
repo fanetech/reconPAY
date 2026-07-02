@@ -7,7 +7,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { AlertStatus, Role } from '@prisma/client';
-import { AnomalyService } from './anomaly.service';
+import { AlertingService } from './alerting.service';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { Audit } from '../../common/decorators/audit.decorator';
 import {
@@ -15,9 +15,9 @@ import {
   CurrentUser,
 } from '../../common/decorators/current-user.decorator';
 
-@Controller('anomalies')
-export class AnomalyController {
-  constructor(private readonly service: AnomalyService) {}
+@Controller('alerts')
+export class AlertingController {
+  constructor(private readonly service: AlertingService) {}
 
   /** Liste des campagnes avec le nombre d'alertes ouvertes (page Alertes). */
   @Get('campaigns')
@@ -25,7 +25,7 @@ export class AnomalyController {
     return this.service.campaignsWithAlerts();
   }
 
-  /** Qualification d'une alerte (CU-11, RG-12) : ANALYST/SUPERVISOR (§7). */
+  /** Qualification d'une alerte (CU-11) : ANALYST/SUPERVISOR (§7). */
   @Roles(Role.ANALYST, Role.SUPERVISOR)
   @Audit('ALERT_QUALIFY', 'Alert')
   @Post(':id/qualify')
@@ -63,25 +63,9 @@ export class AnomalyController {
 }
 
 // Endpoints scopés par campagne.
-@Controller('campaigns/:campaignId/anomalies')
-export class CampaignAnomalyController {
-  constructor(private readonly service: AnomalyService) {}
-
-  /** Déclenche la détection sur le registre de la campagne. */
-  @Roles(Role.ANALYST, Role.SUPERVISOR)
-  @Audit('ANOMALY_RUN', 'Alert')
-  @Post('run')
-  run(@Param('campaignId') campaignId: string) {
-    return this.service.runDetection(campaignId);
-  }
-
-  /** Réentraîne le modèle à partir des qualifications de la campagne (RG-12). */
-  @Roles(Role.ANALYST, Role.SUPERVISOR)
-  @Audit('ANOMALY_RETRAIN', 'Alert')
-  @Post('retrain')
-  retrain(@Param('campaignId') campaignId: string) {
-    return this.service.retrain(campaignId);
-  }
+@Controller('campaigns/:campaignId/alerts')
+export class CampaignAlertingController {
+  constructor(private readonly service: AlertingService) {}
 
   @Get()
   list(

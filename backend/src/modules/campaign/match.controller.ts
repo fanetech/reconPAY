@@ -84,17 +84,17 @@ export class MatchController {
     return this.service.stats(campaignId);
   }
 
-  // ---- Mode un à un + IA ----
+  // ---- Mode un à un + suggestions ----
 
   @Get('unmatched')
   unmatched(@Param('campaignId') campaignId: string) {
     return this.service.unmatched(campaignId);
   }
 
-  // Suggestions d'appariement par l'IA (matching flou).
-  @Get('ai-suggestions')
-  aiSuggestions(@Param('campaignId') campaignId: string) {
-    return this.service.aiSuggestions(campaignId);
+  // Suggestions d'appariement par similarité (références + montants).
+  @Get('suggestions')
+  suggestions(@Param('campaignId') campaignId: string) {
+    return this.service.suggestions(campaignId);
   }
 
   @Roles(Role.ANALYST, Role.SUPERVISOR)

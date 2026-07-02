@@ -7,7 +7,6 @@ import {
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { AiClientService } from '../../ai/ai-client.service';
 import { MatchingRules } from './rules/default-rules';
 import {
   EntryLite,
@@ -15,6 +14,7 @@ import {
   runExternalValidation,
   runMatching,
 } from './matching/campaign-matcher';
+import { suggestPairs } from './matching/similarity.util';
 import { toCsv, toExcel } from './export.util';
 
 export interface RunScope {
@@ -25,34 +25,29 @@ export interface RunScope {
 
 @Injectable()
 export class MatchService {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly ai: AiClientService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Suggestions d'appariement par l'IA (matching flou) sur les entrées non
-   * appariées. RG-10 : propositions scorées, l'humain confirme via matchManual.
+   * Suggestions d'appariement par similarité (références + montants) sur les
+   * entrées non appariées. RG-10 : propositions scorées et expliquées,
+   * l'humain confirme via matchManual.
    */
-  async aiSuggestions(campaignId: string) {
+  async suggestions(campaignId: string) {
     const campaign = await this.prisma.campaign.findUnique({
       where: { id: campaignId },
       select: { rules: true },
     });
     const rules = campaign?.rules as unknown as MatchingRules | undefined;
-    // Aide IA désactivée → aucune proposition (les suggestions ne servent que
-    // de complément à la stratégie active : résidu d'écarts / paires à confirmer).
-    if (rules && rules.aiAssist === false) return [];
+    // Aide désactivée → aucune proposition (les suggestions ne servent que de
+    // complément à la stratégie active : résidu d'écarts / paires à confirmer).
+    if (rules && (rules.assist ?? rules.aiAssist) === false) return [];
     const { left, right } = await this.unmatched(campaignId);
     const toLite = (e: { id: string; externalRef: string; amount: bigint }) => ({
       id: e.id,
       ref: e.externalRef,
       amount: Number(e.amount),
     });
-    const pairs = await this.ai.fuzzyMatch(
-      left.map(toLite),
-      right.map(toLite),
-    );
+    const pairs = suggestPairs(left.map(toLite), right.map(toLite));
     // Enrichit avec les libellés pour l'affichage.
     const byId = new Map(
       [...left, ...right].map((e) => [e.id, e]),
@@ -145,7 +140,7 @@ export class MatchService {
     // Le type de campagne choisit le moteur. VALIDATION_EXPORT n'a pas de RIGHT
     // (validation directe, cf. validateExport()).
     // Stratégie MANUAL → pas de rapprochement déterministe : les lignes restent
-    // LOADED et sont appariées à la main (avec aide IA si activée).
+    // LOADED et sont appariées à la main (avec suggestions si activées).
     const normalizationOn = rules.strategy !== 'MANUAL';
     const outcome: MatchOutcome = !normalizationOn
       ? { matches: [], discrepancies: [], matchedLeftIds: [], matchedRightIds: [] }
@@ -334,7 +329,7 @@ export class MatchService {
   /**
    * Validation (type VALIDATION_EXPORT) : marque MATCHED les LEFT qui passent
    * les critères de validation, DISCREPANCY ceux qui nécessitent une revue
-   * (montant > seuil ou score de risque IA élevé). RG-10 : pas d'action auto
+   * (montant > seuil ou score de risque élevé). RG-10 : pas d'action auto
    * irréversible, l'humain exporte ensuite.
    */
   async validate(campaignId: string, userId?: string) {
@@ -352,13 +347,13 @@ export class MatchService {
         side: LedgerSide.LEFT,
         status: { in: [LedgerStatus.LOADED, LedgerStatus.UNMATCHED] },
       },
-      select: { id: true, amount: true, aiRiskScore: true },
+      select: { id: true, amount: true, riskScore: true },
     });
 
     const validIds: string[] = [];
     const reviewIds: string[] = [];
     for (const e of entries) {
-      const risky = (e.aiRiskScore ?? 0) >= riskThreshold;
+      const risky = (e.riskScore ?? 0) >= riskThreshold;
       const tooBig = Number(e.amount) > maxAmount;
       if (risky || tooBig) reviewIds.push(e.id);
       else validIds.push(e.id);

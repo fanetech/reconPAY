@@ -18,6 +18,8 @@ import {
 /** Forme des règles éditées (sous-ensemble typé + reste libre en JSON). */
 interface Rules {
   strategy?: 'NORMALIZATION' | 'MANUAL';
+  assist?: boolean;
+  /** @deprecated ancien nom de `assist` (lu en secours). */
   aiAssist?: boolean;
   manualKeys?: { left?: string[]; right?: string[] };
   matchKeyFields?: string[];
@@ -84,7 +86,7 @@ export function RulesEditor({
             <CardTitle className="text-base">Règles de réconciliation</CardTitle>
             <p className="text-sm text-muted-foreground">
               Pré-remplies selon le type de campagne, modifiables à tout moment.
-              Lues par l’IA pour cadrer ses suggestions.
+              Lues par le moteur de rapprochement à chaque exécution.
             </p>
           </div>
           <div className="flex rounded-md border p-0.5">
@@ -215,9 +217,9 @@ function FormMode({
       <section className="space-y-3">
         <h4 className="text-sm font-semibold">Stratégie de rapprochement</h4>
         <p className="text-xs text-muted-foreground">
-          Une seule stratégie à la fois. L’aide IA propose des appariements
-          flous, au besoin, sur le résidu de la stratégie choisie (l’humain
-          valide — RG-10).
+          Une seule stratégie à la fois. Les suggestions par similarité
+          proposent, au besoin, des appariements sur le résidu de la stratégie
+          choisie (l’humain valide — RG-10).
         </p>
         <div className="grid gap-2 sm:grid-cols-2">
           <Radio
@@ -234,14 +236,14 @@ function FormMode({
           />
         </div>
         <Toggle
-          label="Aide IA"
+          label="Suggestions par similarité"
           hint={
             strategy === 'MANUAL'
               ? 'Pré-suggère des paires à confirmer.'
               : 'Suggère des appariements sur les écarts restants.'
           }
-          checked={data.aiAssist !== false}
-          onChange={(v) => patch({ aiAssist: v })}
+          checked={(data.assist ?? data.aiAssist) !== false}
+          onChange={(v) => patch({ assist: v })}
         />
       </section>
 
@@ -530,9 +532,9 @@ function RulesHelp() {
       desc: 'Choix exclusif : NORMALIZATION (rapprochement déterministe) ou MANUAL (appariement à la main).',
     },
     {
-      key: 'aiAssist',
-      label: 'Aide IA',
-      desc: 'Suggestions d’appariements flous au besoin sur le résidu de la stratégie active (écarts restants ou paires à confirmer). L’humain valide (RG-10).',
+      key: 'assist',
+      label: 'Suggestions par similarité',
+      desc: 'Suggestions d’appariements (références proches + montants voisins) au besoin sur le résidu de la stratégie active. L’humain valide (RG-10).',
     },
     {
       key: 'manualKeys',
@@ -604,7 +606,8 @@ function RulesHelp() {
       </dl>
       <p className="mt-3 text-xs text-muted-foreground">
         Les règles sont propres à la campagne et modifiables à tout moment
-        (sans toucher au code). L&apos;IA les lit pour cadrer ses suggestions.
+        (sans toucher au code). Le moteur de rapprochement et les suggestions
+        les lisent à chaque exécution.
       </p>
     </details>
   );

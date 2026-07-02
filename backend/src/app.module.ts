@@ -5,11 +5,10 @@ import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import configuration from './config/configuration';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
-import { AiModule } from './ai/ai.module';
 import { HealthModule } from './modules/health/health.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { AuditModule } from './modules/audit/audit.module';
-import { AnomalyModule } from './modules/anomaly/anomaly.module';
+import { AlertingModule } from './modules/alerting/alerting.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { AdminModule } from './modules/admin/admin.module';
@@ -24,11 +23,10 @@ import { AuditInterceptor } from './common/interceptors/audit.interceptor';
     ScheduleModule.forRoot(),
     PrismaModule,
     RedisModule,
-    AiModule,
     AuditModule,
     AuthModule,
     HealthModule,
-    AnomalyModule,
+    AlertingModule,
     DashboardModule,
     ReportsModule,
     AdminModule,

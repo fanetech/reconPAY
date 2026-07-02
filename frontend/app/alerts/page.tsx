@@ -25,7 +25,7 @@ export default async function AlertsPage() {
   const user = await getCurrentUser();
   if (!user) redirect('/login');
 
-  const res = await fetch(`${BACKEND_URL}/api/anomalies/campaigns`, {
+  const res = await fetch(`${BACKEND_URL}/api/alerts/campaigns`, {
     headers: { cookie: cookies().toString() },
     cache: 'no-store',
   });
@@ -34,8 +34,8 @@ export default async function AlertsPage() {
   return (
     <AppShell>
       <PageHeader
-        title="Alertes d'anomalies"
-        description="Sélectionnez une campagne pour voir et qualifier ses alertes (détection IA)."
+        title="Alertes"
+        description="Sélectionnez une campagne pour voir et qualifier ses alertes (moteur de règles et de seuils)."
       />
       <div className="p-8">
         {rows.length === 0 ? (

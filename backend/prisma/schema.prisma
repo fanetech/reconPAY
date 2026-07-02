@@ -182,19 +182,18 @@ model Merchant {
 
 model Alert {
   id          String        @id @default(uuid())
-  campaignId  String? // campagne d'origine (détection scopée par campagne)
+  campaignId  String? // campagne d'origine (évaluation scopée par campagne)
   scope       AlertScope
   targetId    String // catégorie ou contrepartie selon scope
   metric      String
   severity    AlertSeverity @default(INFO)
-  score       Float
   detectedAt  DateTime      @default(now())
   status      AlertStatus   @default(OPEN)
   qualifiedBy String?
   escalatedTo String? // superviseur destinataire de l'escalade
   resolvedBy  String? // qui a clôturé l'investigation
   note        String? // note d'investigation / suivi
-  context     Json // données de contexte (série, position, seuils)
+  context     Json // données de contexte (valeur observée, seuil, règle)
 
   qualifier User?     @relation("AlertQualifier", fields: [qualifiedBy], references: [id])
   campaign  Campaign? @relation(fields: [campaignId], references: [id], onDelete: Cascade)
@@ -237,7 +236,7 @@ model AuditLog {
 
 // Unité de travail : tout se rattache à une campagne (sources, imports,
 // registre, runs, écarts, export). Les règles de rapprochement sont portées
-// par la campagne (paramétrables, modifiables à tout moment, lues par l'IA).
+// par la campagne (paramétrables, modifiables à tout moment).
 model Campaign {
   id          String         @id @default(uuid())
   name        String
@@ -319,8 +318,7 @@ model LedgerEntry {
   label        String?
   status       LedgerStatus @default(STAGED)
   rawData      Json // ligne source brute (traçabilité)
-  aiCategory   String? // catégorie suggérée par l'IA
-  aiRiskScore  Float? // score de risque IA
+  riskScore    Float? // score de risque (règles métier, pour la validation)
   createdAt    DateTime     @default(now())
 
   campaign    Campaign     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
@@ -390,7 +388,6 @@ model CampaignDiscrepancy {
   resolvedBy   String?
   validatedBy  String?
   comment      String?
-  aiSuggestion Json? // correction suggérée par l'IA
   createdAt    DateTime          @default(now())
   updatedAt    DateTime          @updatedAt
 

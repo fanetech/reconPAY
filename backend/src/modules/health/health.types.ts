@@ -6,14 +6,15 @@ export interface HealthResponse {
   timestamp: string;
 }
 
-export interface DependencyError {
+export interface DependencyStatus {
   service: string;
   status: ServiceStatus;
-  error: string;
+  error?: string;
 }
 
 export interface AggregatedHealthResponse extends HealthResponse {
   dependencies: {
-    aiService: HealthResponse | DependencyError;
+    database: DependencyStatus;
+    redis: DependencyStatus;
   };
 }

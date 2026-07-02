@@ -38,6 +38,15 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     await this.client?.quit().catch(() => undefined);
   }
 
+  /** Ping santé. Renvoie false si Redis est indisponible. */
+  async ping(): Promise<boolean> {
+    try {
+      return (await this.client?.ping()) === 'PONG';
+    } catch {
+      return false;
+    }
+  }
+
   /** Lecture cache JSON. Renvoie null si absent/indisponible. */
   async getJson<T>(key: string): Promise<T | null> {
     try {

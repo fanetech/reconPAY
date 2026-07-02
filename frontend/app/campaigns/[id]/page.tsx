@@ -39,7 +39,7 @@ export default async function CampaignDetailPage({
   const user = await getCurrentUser();
   // Nombre d'alertes ouvertes de la campagne (pour le badge de l'onglet).
   const alertsRes = await fetch(
-    `${BACKEND_URL}/api/campaigns/${params.id}/anomalies?status=OPEN`,
+    `${BACKEND_URL}/api/campaigns/${params.id}/alerts?status=OPEN`,
     { headers: { cookie: cookies().toString() }, cache: 'no-store' },
   );
   const openAlerts = alertsRes.ok ? ((await alertsRes.json()) as unknown[]).length : 0;
@@ -92,7 +92,7 @@ export default async function CampaignDetailPage({
               )}
               {/* Rapprochement automatique (run, stats, écarts détaillés + export). */}
               <MatchManager campaignId={c.id} />
-              {/* Appariement manuel + suggestions IA sur les lignes non résolues. */}
+              {/* Appariement manuel + suggestions par similarité sur les lignes non résolues. */}
               <ManualMatch campaignId={c.id} />
             </div>
           </TabsContent>

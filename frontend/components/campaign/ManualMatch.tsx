@@ -36,7 +36,7 @@ export function ManualMatch({ campaignId }: { campaignId: string }) {
   const [selLeft, setSelLeft] = useState('');
   const [selRight, setSelRight] = useState('');
   const [busy, setBusy] = useState(false);
-  const [loadingAi, setLoadingAi] = useState(false);
+  const [loadingSuggestions, setLoadingSuggestions] = useState(false);
 
   const base = `/api/backend/campaigns/${campaignId}/match`;
 
@@ -53,13 +53,13 @@ export function ManualMatch({ campaignId }: { campaignId: string }) {
     void loadUnmatched();
   }, [loadUnmatched]);
 
-  async function loadAi() {
-    setLoadingAi(true);
+  async function loadSuggestions() {
+    setLoadingSuggestions(true);
     try {
-      const res = await fetch(`${base}/ai-suggestions`, { cache: 'no-store' });
+      const res = await fetch(`${base}/suggestions`, { cache: 'no-store' });
       if (res.ok) setSuggestions(await res.json());
     } finally {
-      setLoadingAi(false);
+      setLoadingSuggestions(false);
     }
   }
 
@@ -82,20 +82,25 @@ export function ManualMatch({ campaignId }: { campaignId: string }) {
 
   return (
     <div className="space-y-6">
-      {/* Suggestions IA */}
+      {/* Suggestions par similarité */}
       <Card className="border-primary/30 bg-primary/5">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <Sparkles className="h-4 w-4 text-primary" /> Suggestions de l’IA
+            <Sparkles className="h-4 w-4 text-primary" /> Suggestions par similarité
           </CardTitle>
           <p className="text-sm text-muted-foreground">
-            Appariements probables (référence + montant) à confirmer. L’IA propose,
-            vous décidez.
+            Appariements probables (références proches + montants voisins) à
+            confirmer. Le système propose, vous décidez.
           </p>
         </CardHeader>
         <CardContent className="space-y-3">
-          <Button variant="secondary" size="sm" onClick={loadAi} disabled={loadingAi}>
-            {loadingAi ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={loadSuggestions}
+            disabled={loadingSuggestions}
+          >
+            {loadingSuggestions ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
             Générer les suggestions
           </Button>
           {suggestions.length === 0 ? (
