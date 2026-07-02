@@ -21,10 +21,10 @@ import {
 export class CampaignController {
   constructor(private readonly service: CampaignService) {}
 
-  // Lecture : tous les rôles authentifiés.
+  // Lecture : tous les rôles authentifiés, campagnes de la structure seule.
   @Get()
-  list() {
-    return this.service.list();
+  list(@CurrentUser() user: AuthUser) {
+    return this.service.list(user.organizationId);
   }
 
   // Règles par défaut d'un type (pour la création côté front).
@@ -34,8 +34,8 @@ export class CampaignController {
   }
 
   @Get(':id')
-  get(@Param('id') id: string) {
-    return this.service.get(id);
+  get(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.get(id, user.organizationId);
   }
 
   // Création/édition : opérateurs (analyste/superviseur), pas l'admin (§7).
@@ -43,13 +43,17 @@ export class CampaignController {
   @Audit('CAMPAIGN_CREATE', 'Campaign')
   @Post()
   create(@Body() dto: CreateCampaignDto, @CurrentUser() user: AuthUser) {
-    return this.service.create(dto, user.userId);
+    return this.service.create(dto, user);
   }
 
   @Roles(Role.ANALYST, Role.SUPERVISOR)
   @Audit('CAMPAIGN_UPDATE_RULES', 'Campaign')
   @Patch(':id/rules')
-  updateRules(@Param('id') id: string, @Body() dto: UpdateRulesDto) {
-    return this.service.updateRules(id, dto.rules);
+  updateRules(
+    @Param('id') id: string,
+    @Body() dto: UpdateRulesDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.updateRules(id, user.organizationId, dto.rules);
   }
 }

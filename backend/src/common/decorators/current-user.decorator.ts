@@ -6,6 +6,8 @@ export interface AuthUser {
   email: string;
   role: Role;
   fullName: string;
+  organizationId: string;
+  organizationName: string;
 }
 
 /** Injecte l'utilisateur authentifié (issu du JWT) dans un handler. */

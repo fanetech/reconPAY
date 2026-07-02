@@ -5,6 +5,7 @@ import {
   Param,
   Post,
   Res,
+  UseGuards,
 } from '@nestjs/common';
 import { Response } from 'express';
 import { MatchMode, Role } from '@prisma/client';
@@ -15,7 +16,9 @@ import {
   AuthUser,
   CurrentUser,
 } from '../../common/decorators/current-user.decorator';
+import { CampaignOwnershipGuard } from '../../common/guards/campaign-ownership.guard';
 
+@UseGuards(CampaignOwnershipGuard)
 @Controller('campaigns/:campaignId/match')
 export class MatchController {
   constructor(private readonly service: MatchService) {}

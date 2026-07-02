@@ -29,7 +29,10 @@ export class ReportsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** Collecte les données du rapport quotidien de réconciliation. */
-  private async collectDaily(dateStr?: string): Promise<DailyReportData> {
+  private async collectDaily(
+    organizationId: string,
+    dateStr?: string,
+  ): Promise<DailyReportData> {
     const day = dateStr ? new Date(dateStr) : new Date();
     const start = new Date(
       Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()),
@@ -38,7 +41,11 @@ export class ReportsService {
     const range = { gte: start, lt: end };
 
     // Agrégation sur le canevas (LedgerEntry LEFT) par date de valeur.
-    const baseWhere = { side: 'LEFT' as const, valueDate: range };
+    const baseWhere = {
+      side: 'LEFT' as const,
+      valueDate: range,
+      campaign: { organizationId },
+    };
     const [total, matched, discrepancy, agg, discByType] = await Promise.all([
       this.prisma.ledgerEntry.count({
         where: { ...baseWhere, status: { not: 'STAGED' } },
@@ -53,7 +60,11 @@ export class ReportsService {
         where: { ...baseWhere, status: { not: 'STAGED' } },
         _sum: { amount: true },
       }),
-      this.prisma.campaignDiscrepancy.groupBy({ by: ['type'], _count: true }),
+      this.prisma.campaignDiscrepancy.groupBy({
+        by: ['type'],
+        where: { campaign: { organizationId } },
+        _count: true,
+      }),
     ]);
 
     return {
@@ -71,8 +82,8 @@ export class ReportsService {
   }
 
   /** Rapport quotidien au format Excel (exceljs). */
-  async dailyExcel(dateStr?: string): Promise<Buffer> {
-    const data = await this.collectDaily(dateStr);
+  async dailyExcel(organizationId: string, dateStr?: string): Promise<Buffer> {
+    const data = await this.collectDaily(organizationId, dateStr);
     const wb = new ExcelJS.Workbook();
     wb.creator = 'Plateforme de réconciliation';
     const ws = wb.addWorksheet('Réconciliation');
@@ -99,8 +110,8 @@ export class ReportsService {
   }
 
   /** Rapport quotidien au format PDF (pdfmake). */
-  async dailyPdf(dateStr?: string): Promise<Buffer> {
-    const data = await this.collectDaily(dateStr);
+  async dailyPdf(organizationId: string, dateStr?: string): Promise<Buffer> {
+    const data = await this.collectDaily(organizationId, dateStr);
     const printer = new PdfPrinter(fonts);
 
     const docDef: TDocumentDefinitions = {

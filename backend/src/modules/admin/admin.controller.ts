@@ -26,34 +26,38 @@ import {
 export class AdminController {
   constructor(private readonly service: AdminService) {}
 
-  // ---- Utilisateurs ----
+  // ---- Utilisateurs (de la structure de l'admin uniquement) ----
   @Get('users')
-  listUsers() {
-    return this.service.listUsers();
+  listUsers(@CurrentUser() user: AuthUser) {
+    return this.service.listUsers(user.organizationId);
   }
 
   @Audit('ADMIN_CREATE_USER', 'User')
   @Post('users')
-  createUser(@Body() dto: CreateUserDto) {
-    return this.service.createUser(dto);
+  createUser(@Body() dto: CreateUserDto, @CurrentUser() user: AuthUser) {
+    return this.service.createUser(dto, user.organizationId);
   }
 
   @Audit('ADMIN_UPDATE_USER', 'User')
   @Patch('users/:id')
-  updateUser(@Param('id') id: string, @Body() dto: UpdateUserDto) {
-    return this.service.updateUser(id, dto);
+  updateUser(
+    @Param('id') id: string,
+    @Body() dto: UpdateUserDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.updateUser(id, dto, user.organizationId);
   }
 
   @Audit('ADMIN_DEACTIVATE_USER', 'User')
   @Post('users/:id/deactivate')
-  deactivate(@Param('id') id: string) {
-    return this.service.deactivateUser(id);
+  deactivate(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.deactivateUser(id, user.organizationId);
   }
 
-  // ---- Règles / seuils ----
+  // ---- Règles / seuils (de la structure) ----
   @Get('rules')
-  listRules() {
-    return this.service.listRules();
+  listRules(@CurrentUser() user: AuthUser) {
+    return this.service.listRules(user.organizationId);
   }
 
   @Audit('ADMIN_UPDATE_RULE', 'RuleConfig')
@@ -63,6 +67,12 @@ export class AdminController {
     @Body() dto: UpdateRuleDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.service.updateRule(key, dto.value, dto.description, user.userId);
+    return this.service.updateRule(
+      key,
+      user.organizationId,
+      dto.value,
+      dto.description,
+      user.userId,
+    );
   }
 }

@@ -3,19 +3,24 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, Role } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateUserDto, UpdateUserDto } from './dto/admin.dto';
 
+/**
+ * Administration d'UNE structure : l'ADMIN ne voit et ne gère que les
+ * utilisateurs et les règles de sa propre organisation (multi-structures).
+ */
 @Injectable()
 export class AdminService {
   constructor(private readonly prisma: PrismaService) {}
 
   // ─────────────────────────── Utilisateurs ───────────────────────────
 
-  async listUsers() {
+  async listUsers(organizationId: string) {
     return this.prisma.user.findMany({
+      where: { organizationId },
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
@@ -28,7 +33,8 @@ export class AdminService {
     });
   }
 
-  async createUser(dto: CreateUserDto) {
+  /** Crée un utilisateur DANS la structure de l'admin (superviseur, analyste…). */
+  async createUser(dto: CreateUserDto, organizationId: string) {
     const existing = await this.prisma.user.findUnique({
       where: { email: dto.email },
     });
@@ -38,6 +44,7 @@ export class AdminService {
     const passwordHash = await argon2.hash(dto.password);
     const user = await this.prisma.user.create({
       data: {
+        organizationId,
         email: dto.email,
         fullName: dto.fullName,
         role: dto.role,
@@ -48,8 +55,8 @@ export class AdminService {
     return user;
   }
 
-  async updateUser(id: string, dto: UpdateUserDto) {
-    await this.getUser(id);
+  async updateUser(id: string, dto: UpdateUserDto, organizationId: string) {
+    await this.getUser(id, organizationId);
     return this.prisma.user.update({
       where: { id },
       data: {
@@ -62,8 +69,8 @@ export class AdminService {
   }
 
   /** Désactivation (on ne supprime pas — préserve la traçabilité, RG-08). */
-  async deactivateUser(id: string) {
-    await this.getUser(id);
+  async deactivateUser(id: string, organizationId: string) {
+    await this.getUser(id, organizationId);
     return this.prisma.user.update({
       where: { id },
       data: { isActive: false },
@@ -71,25 +78,38 @@ export class AdminService {
     });
   }
 
-  private async getUser(id: string) {
-    const u = await this.prisma.user.findUnique({ where: { id } });
+  private async getUser(id: string, organizationId: string) {
+    const u = await this.prisma.user.findFirst({
+      where: { id, organizationId },
+    });
     if (!u) throw new NotFoundException(`Utilisateur ${id} introuvable.`);
     return u;
   }
 
   // ─────────────────────────── Règles (RuleConfig) ───────────────────────────
 
-  async listRules() {
-    return this.prisma.ruleConfig.findMany({ orderBy: { key: 'asc' } });
+  async listRules(organizationId: string) {
+    return this.prisma.ruleConfig.findMany({
+      where: { organizationId },
+      orderBy: { key: 'asc' },
+    });
   }
 
-  async updateRule(key: string, value: unknown, description: string | undefined, updatedBy: string) {
-    const existing = await this.prisma.ruleConfig.findUnique({ where: { key } });
+  async updateRule(
+    key: string,
+    organizationId: string,
+    value: unknown,
+    description: string | undefined,
+    updatedBy: string,
+  ) {
+    const existing = await this.prisma.ruleConfig.findUnique({
+      where: { organizationId_key: { organizationId, key } },
+    });
     if (!existing) {
       throw new NotFoundException(`Règle "${key}" introuvable.`);
     }
     return this.prisma.ruleConfig.update({
-      where: { key },
+      where: { organizationId_key: { organizationId, key } },
       data: {
         value: value as Prisma.InputJsonValue,
         description: description ?? existing.description,

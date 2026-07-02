@@ -10,6 +10,7 @@ import { Response } from 'express';
 import { ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
+import { RegisterOrganizationDto } from './dto/register.dto';
 import { Public } from '../../common/decorators/public.decorator';
 import {
   AuthUser,
@@ -37,6 +38,27 @@ export class AuthController {
       dto.email,
       dto.password,
     );
+    res.cookie(COOKIE_NAME, token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: this.config.get('NODE_ENV') === 'production',
+      maxAge: COOKIE_MAX_AGE,
+      path: '/',
+    });
+    return { user };
+  }
+
+  /**
+   * Inscription d'une structure : crée l'organisation + son ADMIN (le
+   * créateur) et le connecte. L'ADMIN crée ensuite superviseur et analyste.
+   */
+  @Public()
+  @Post('register')
+  async register(
+    @Body() dto: RegisterOrganizationDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { token, user } = await this.authService.registerOrganization(dto);
     res.cookie(COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: 'lax',

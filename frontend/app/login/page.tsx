@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { ShieldCheck, Loader2 } from 'lucide-react';
@@ -124,6 +125,13 @@ export default function LoginPage() {
                 ))}
               </div>
             </div>
+
+            <p className="mt-4 border-t pt-4 text-center text-sm text-muted-foreground">
+              Nouvelle structure ?{' '}
+              <Link href="/register" className="text-primary hover:underline">
+                Créer votre espace
+              </Link>
+            </p>
           </CardContent>
         </Card>
       </div>

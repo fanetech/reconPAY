@@ -7,6 +7,8 @@ export interface CurrentUser {
   email: string;
   role: Role;
   fullName: string;
+  organizationId: string;
+  organizationName: string;
 }
 
 const BACKEND_URL =

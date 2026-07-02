@@ -8,6 +8,7 @@ import {
   Query,
   UploadedFile,
   UseInterceptors,
+  UseGuards,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Role } from '@prisma/client';
@@ -15,7 +16,9 @@ import { ImportService } from './import.service';
 import { CreateSourceDto, ColumnMapping } from './dto/source.dto';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { Audit } from '../../common/decorators/audit.decorator';
+import { CampaignOwnershipGuard } from '../../common/guards/campaign-ownership.guard';
 
+@UseGuards(CampaignOwnershipGuard)
 @Controller('campaigns/:campaignId')
 export class ImportController {
   constructor(private readonly service: ImportService) {}

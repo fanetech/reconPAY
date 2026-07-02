@@ -1,6 +1,10 @@
-import { Controller, Get, Param, Post } from '@nestjs/common';
+import { Controller, Get, Param, Post,
+  UseGuards,
+} from '@nestjs/common';
 import { IndicatorsService } from './indicators.service';
+import { CampaignOwnershipGuard } from '../../common/guards/campaign-ownership.guard';
 
+@UseGuards(CampaignOwnershipGuard)
 @Controller('campaigns/:campaignId/indicators')
 export class IndicatorsController {
   constructor(private readonly service: IndicatorsService) {}

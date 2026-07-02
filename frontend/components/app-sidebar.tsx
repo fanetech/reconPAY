@@ -45,7 +45,12 @@ const NAV: NavItem[] = [
 export function AppSidebar({
   user,
 }: {
-  user: { fullName: string; role: Role; email: string };
+  user: {
+    fullName: string;
+    role: Role;
+    email: string;
+    organizationName?: string;
+  };
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -70,9 +75,11 @@ export function AppSidebar({
         <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
           <ShieldCheck className="h-5 w-5" />
         </div>
-        <div className="leading-tight">
+        <div className="min-w-0 leading-tight">
           <div className="text-sm font-semibold">Réconciliation</div>
-          <div className="text-xs text-muted-foreground">Back-office paiements</div>
+          <div className="truncate text-xs text-muted-foreground">
+            {user.organizationName ?? 'Back-office paiements'}
+          </div>
         </div>
       </div>
 

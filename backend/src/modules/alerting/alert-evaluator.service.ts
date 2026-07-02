@@ -47,14 +47,17 @@ export class AlertEvaluatorService {
     private readonly indicators: IndicatorsService,
   ) {}
 
-  /** Règles depuis RuleConfig ; crée l'entrée par défaut si absente. */
-  async loadRules(): Promise<AlertRule[]> {
+  /** Règles de la structure depuis RuleConfig ; crée l'entrée par défaut si absente. */
+  async loadRules(organizationId: string): Promise<AlertRule[]> {
     const row = await this.prisma.ruleConfig.findUnique({
-      where: { key: ALERT_RULES_CONFIG_KEY },
+      where: {
+        organizationId_key: { organizationId, key: ALERT_RULES_CONFIG_KEY },
+      },
     });
     if (row) return row.value as unknown as AlertRule[];
     const created = await this.prisma.ruleConfig.create({
       data: {
+        organizationId,
         key: ALERT_RULES_CONFIG_KEY,
         value: DEFAULT_ALERT_RULES as unknown as Prisma.InputJsonValue,
         description: ALERT_RULES_DESCRIPTION,
@@ -71,12 +74,12 @@ export class AlertEvaluatorService {
   async evaluate(campaignId: string): Promise<{ created: number }> {
     const campaign = await this.prisma.campaign.findUnique({
       where: { id: campaignId },
-      select: { id: true },
+      select: { id: true, organizationId: true },
     });
     if (!campaign) throw new NotFoundException('Campagne introuvable.');
 
     const [rules, ind] = await Promise.all([
-      this.loadRules(),
+      this.loadRules(campaign.organizationId),
       this.indicators.refresh(campaignId),
     ]);
 

@@ -5,6 +5,7 @@ import {
   Param,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import { AlertStatus, Role } from '@prisma/client';
 import { AlertingService } from './alerting.service';
@@ -15,6 +16,7 @@ import {
   AuthUser,
   CurrentUser,
 } from '../../common/decorators/current-user.decorator';
+import { CampaignOwnershipGuard } from '../../common/guards/campaign-ownership.guard';
 
 @Controller('alerts')
 export class AlertingController {
@@ -22,8 +24,8 @@ export class AlertingController {
 
   /** Liste des campagnes avec le nombre d'alertes ouvertes (page Alertes). */
   @Get('campaigns')
-  campaigns() {
-    return this.service.campaignsWithAlerts();
+  campaigns(@CurrentUser() user: AuthUser) {
+    return this.service.campaignsWithAlerts(user.organizationId);
   }
 
   /** Qualification d'une alerte (CU-11) : ANALYST/SUPERVISOR (§7). */
@@ -64,6 +66,7 @@ export class AlertingController {
 }
 
 // Endpoints scopés par campagne.
+@UseGuards(CampaignOwnershipGuard)
 @Controller('campaigns/:campaignId/alerts')
 export class CampaignAlertingController {
   constructor(

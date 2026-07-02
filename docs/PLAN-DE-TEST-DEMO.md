@@ -174,10 +174,10 @@ par superviseur/admin.
 
 ## Annexe — Vérification automatique (pour soi, avant la soutenance)
 
-Un script vérifie toute la chaîne en une commande (28 contrôles). Depuis la
+Un script vérifie toute la chaîne en une commande (31 contrôles). Depuis la
 racine du projet, la plateforme étant démarrée :
 
 ```bash
 bash docs/e2e-check.sh
 ```
-Résultat attendu : **28 réussis, 0 échoué**.
+Résultat attendu : **31 réussis, 0 échoué**.

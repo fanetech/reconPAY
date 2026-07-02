@@ -11,6 +11,8 @@ export interface JwtPayload {
   email: string;
   role: Role;
   fullName: string;
+  organizationId: string;
+  organizationName: string;
 }
 
 /** Extrait le JWT depuis le cookie HttpOnly `access_token`. */
@@ -37,6 +39,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       email: payload.email,
       role: payload.role,
       fullName: payload.fullName,
+      organizationId: payload.organizationId,
+      organizationName: payload.organizationName,
     };
   }
 }

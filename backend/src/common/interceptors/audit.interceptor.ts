@@ -38,6 +38,7 @@ export class AuditInterceptor implements NestInterceptor {
         void this.audit
           .record({
             userId: user?.userId ?? null,
+            organizationId: user?.organizationId ?? null,
             action: meta.action,
             entityType: meta.entityType,
             entityId,

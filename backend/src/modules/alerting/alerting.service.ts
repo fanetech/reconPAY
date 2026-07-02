@@ -31,15 +31,16 @@ export class AlertingService {
     );
   }
 
-  /** Campagnes avec le nombre d'alertes ouvertes (pour la liste + badges). */
-  async campaignsWithAlerts() {
+  /** Campagnes de la structure avec le nombre d'alertes ouvertes (badges). */
+  async campaignsWithAlerts(organizationId: string) {
     const campaigns = await this.prisma.campaign.findMany({
+      where: { organizationId },
       orderBy: { createdAt: 'desc' },
       select: { id: true, name: true, type: true, status: true },
     });
     const counts = await this.prisma.alert.groupBy({
       by: ['campaignId', 'severity'],
-      where: { status: 'OPEN' },
+      where: { status: 'OPEN', campaign: { organizationId } },
       _count: true,
     });
     return campaigns.map((c) => {
@@ -52,15 +53,24 @@ export class AlertingService {
     });
   }
 
-  async get(id: string) {
-    const alert = await this.prisma.alert.findUnique({ where: { id } });
+  /**
+   * Charge une alerte en vérifiant qu'elle appartient à la structure de
+   * l'utilisateur (une alerte étrangère est un 404, pas de fuite).
+   */
+  async get(id: string, organizationId?: string) {
+    const alert = await this.prisma.alert.findFirst({
+      where: {
+        id,
+        ...(organizationId ? { campaign: { organizationId } } : {}),
+      },
+    });
     if (!alert) throw new NotFoundException(`Alerte ${id} introuvable.`);
     return alert;
   }
 
   /** Qualification d'une alerte (CU-11) : confirmée / faux positif / à surveiller. */
   async qualify(id: string, status: AlertStatus, user: AuthUser) {
-    await this.get(id);
+    await this.get(id, user.organizationId);
     return this.prisma.alert.update({
       where: { id },
       data: { status, qualifiedBy: user.userId },
@@ -73,7 +83,7 @@ export class AlertingService {
    * sur les transactions.
    */
   async escalate(id: string, note: string | undefined, user: AuthUser) {
-    const alert = await this.get(id);
+    const alert = await this.get(id, user.organizationId);
     if (alert.status === AlertStatus.RESOLVED) {
       throw new BadRequestException('Alerte déjà clôturée.');
     }
@@ -90,7 +100,7 @@ export class AlertingService {
 
   /** Clôture d'une alerte escaladée (investigation terminée) — superviseur. */
   async resolveAlert(id: string, note: string | undefined, user: AuthUser) {
-    const alert = await this.get(id);
+    const alert = await this.get(id, user.organizationId);
     return this.prisma.alert.update({
       where: { id },
       data: {

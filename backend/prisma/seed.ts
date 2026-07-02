@@ -11,7 +11,16 @@ const prisma = new PrismaClient();
  * - règles de matching par défaut (RuleConfig — lues par le moteur en J2).
  * Idempotent : ré-exécutable sans doublon (upsert sur clés naturelles).
  */
+const DEMO_ORG_ID = '00000000-0000-0000-0000-000000000001';
+
 async function main(): Promise<void> {
+  // ---- Structure de démonstration (multi-structures) ----
+  await prisma.organization.upsert({
+    where: { id: DEMO_ORG_ID },
+    update: { name: 'Structure Démo' },
+    create: { id: DEMO_ORG_ID, name: 'Structure Démo' },
+  });
+
   // ---- Canaux ----
   const channels: Array<{ code: ChannelCode; name: string }> = [
     { code: ChannelCode.TPE, name: 'Terminal de paiement électronique' },
@@ -70,7 +79,7 @@ async function main(): Promise<void> {
     await prisma.user.upsert({
       where: { email: u.email },
       update: { fullName: u.fullName, role: u.role },
-      create: { ...u, passwordHash: password },
+      create: { ...u, passwordHash: password, organizationId: DEMO_ORG_ID },
     });
   }
 
@@ -107,9 +116,14 @@ async function main(): Promise<void> {
   ];
   for (const r of rules) {
     await prisma.ruleConfig.upsert({
-      where: { key: r.key },
+      where: { organizationId_key: { organizationId: DEMO_ORG_ID, key: r.key } },
       update: { value: r.value as object, description: r.description },
-      create: { key: r.key, value: r.value as object, description: r.description },
+      create: {
+        organizationId: DEMO_ORG_ID,
+        key: r.key,
+        value: r.value as object,
+        description: r.description,
+      },
     });
   }
 

@@ -4,6 +4,10 @@ import { Role } from '@prisma/client';
 import { ReportsService } from './reports.service';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { Audit } from '../../common/decorators/audit.decorator';
+import {
+  AuthUser,
+  CurrentUser,
+} from '../../common/decorators/current-user.decorator';
 
 @Controller('reports')
 export class ReportsController {
@@ -12,8 +16,12 @@ export class ReportsController {
   /** Rapport quotidien Excel — rapport standard (tous les rôles, §7). */
   @Audit('REPORT_DAILY_EXCEL', 'Report')
   @Get('daily.xlsx')
-  async dailyExcel(@Query('date') date: string, @Res() res: Response) {
-    const buffer = await this.service.dailyExcel(date);
+  async dailyExcel(
+    @Query('date') date: string,
+    @Res() res: Response,
+    @CurrentUser() user: AuthUser,
+  ) {
+    const buffer = await this.service.dailyExcel(user.organizationId, date);
     res.set({
       'Content-Type':
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -29,8 +37,12 @@ export class ReportsController {
   @Roles(Role.SUPERVISOR, Role.ADMIN)
   @Audit('REPORT_DAILY_PDF', 'Report')
   @Get('daily.pdf')
-  async dailyPdf(@Query('date') date: string, @Res() res: Response) {
-    const buffer = await this.service.dailyPdf(date);
+  async dailyPdf(
+    @Query('date') date: string,
+    @Res() res: Response,
+    @CurrentUser() user: AuthUser,
+  ) {
+    const buffer = await this.service.dailyPdf(user.organizationId, date);
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': 'attachment; filename="reconciliation-quotidien.pdf"',

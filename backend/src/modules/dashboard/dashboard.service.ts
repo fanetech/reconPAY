@@ -30,49 +30,59 @@ export class DashboardService {
     private readonly redis: RedisService,
   ) {}
 
-  async getSummary(): Promise<DashboardData> {
-    const cached = await this.redis.getJson<DashboardData>(CACHE_KEY);
+  /** Synthèse cloisonnée à la structure de l'utilisateur. */
+  async getSummary(organizationId: string): Promise<DashboardData> {
+    const cacheKey = `${CACHE_KEY}:${organizationId}`;
+    const cached = await this.redis.getJson<DashboardData>(cacheKey);
     if (cached) return cached;
-    const data = await this.compute();
-    await this.redis.setJson(CACHE_KEY, data, CACHE_TTL);
+    const data = await this.compute(organizationId);
+    await this.redis.setJson(cacheKey, data, CACHE_TTL);
     return data;
   }
 
-  private async compute(): Promise<DashboardData> {
+  private async compute(organizationId: string): Promise<DashboardData> {
+    const inOrg = { campaign: { organizationId } };
     const [campaigns, entries, matched, discrepancy, openDiscrepancies, activeAlerts] =
       await Promise.all([
-        this.prisma.campaign.count(),
-        this.prisma.ledgerEntry.count({ where: { status: { not: 'STAGED' } } }),
-        this.prisma.ledgerEntry.count({ where: { status: 'MATCHED' } }),
-        this.prisma.ledgerEntry.count({ where: { status: 'DISCREPANCY' } }),
-        this.prisma.campaignDiscrepancy.count(),
-        this.prisma.alert.count({ where: { status: 'OPEN' } }),
+        this.prisma.campaign.count({ where: { organizationId } }),
+        this.prisma.ledgerEntry.count({
+          where: { status: { not: 'STAGED' }, ...inOrg },
+        }),
+        this.prisma.ledgerEntry.count({ where: { status: 'MATCHED', ...inOrg } }),
+        this.prisma.ledgerEntry.count({
+          where: { status: 'DISCREPANCY', ...inOrg },
+        }),
+        this.prisma.campaignDiscrepancy.count({ where: inOrg }),
+        this.prisma.alert.count({ where: { status: 'OPEN', ...inOrg } }),
       ]);
 
     const volumeRows = await this.prisma.$queryRaw<
       Array<{ category: string | null; count: bigint; amount: bigint }>
     >(Prisma.sql`
-      SELECT COALESCE("category", 'Sans catégorie') AS category,
+      SELECT COALESCE(e."category", 'Sans catégorie') AS category,
              COUNT(*)::bigint AS count,
-             COALESCE(SUM("amount"),0)::bigint AS amount
-      FROM "LedgerEntry"
-      WHERE "status" <> 'STAGED'
-      GROUP BY "category"
+             COALESCE(SUM(e."amount"),0)::bigint AS amount
+      FROM "LedgerEntry" e
+      JOIN "Campaign" c ON c."id" = e."campaignId"
+      WHERE e."status" <> 'STAGED' AND c."organizationId" = ${organizationId}
+      GROUP BY 1
       ORDER BY count DESC
       LIMIT 8
     `);
 
     const discByType = await this.prisma.campaignDiscrepancy.groupBy({
       by: ['type'],
+      where: inOrg,
       _count: true,
     });
     const alertSev = await this.prisma.alert.groupBy({
       by: ['severity'],
-      where: { status: 'OPEN' },
+      where: { status: 'OPEN', ...inOrg },
       _count: true,
     });
     const campStatus = await this.prisma.campaign.groupBy({
       by: ['status'],
+      where: { organizationId },
       _count: true,
     });
 

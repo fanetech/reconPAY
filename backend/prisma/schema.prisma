@@ -134,21 +134,39 @@ enum MatchMethod {
 
 // ────────────────────────────── Modèles ──────────────────────────────
 
+// Structure (organisation) : chaque structure s'inscrit, son créateur est
+// ADMIN, et toutes ses données (utilisateurs, campagnes, règles, audit) sont
+// cloisonnées par organizationId (multi-structures).
+model Organization {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  users       User[]
+  campaigns   Campaign[]
+  ruleConfigs RuleConfig[]
+  auditLogs   AuditLog[]
+}
+
 model User {
-  id           String   @id @default(uuid())
-  email        String   @unique
-  passwordHash String
-  fullName     String
-  role         Role     @default(ANALYST)
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id             String   @id @default(uuid())
+  organizationId String
+  email          String   @unique
+  passwordHash   String
+  fullName       String
+  role           Role     @default(ANALYST)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
 
   // Traçabilité des actions (RG-08)
   qualifiedAlerts Alert[]    @relation("AlertQualifier")
   auditLogs       AuditLog[]
 
   @@index([role])
+  @@index([organizationId])
 }
 
 // Données de référence (conservées pour le seed et l'usage métier).
@@ -206,31 +224,39 @@ model Alert {
   @@index([detectedAt])
 }
 
-// Règles de matching & seuils paramétrables (ENF-15 / RG lecture seule).
+// Règles de matching & seuils paramétrables (ENF-15), par structure.
 model RuleConfig {
-  id          String   @id @default(uuid())
-  key         String   @unique
-  value       Json
-  description String?
-  updatedBy   String?
-  updatedAt   DateTime @updatedAt
+  id             String   @id @default(uuid())
+  organizationId String
+  key            String
+  value          Json
+  description    String?
+  updatedBy      String?
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([organizationId, key])
 }
 
-// Piste d'audit append-only (RG-08, RG-13).
+// Piste d'audit append-only (RG-08, RG-13), cloisonnée par structure.
 model AuditLog {
-  id         String   @id @default(uuid())
-  userId     String?
-  action     String
-  entityType String
-  entityId   String?
-  details    Json?
-  timestamp  DateTime @default(now())
+  id             String   @id @default(uuid())
+  organizationId String?
+  userId         String?
+  action         String
+  entityType     String
+  entityId       String?
+  details        Json?
+  timestamp      DateTime @default(now())
 
-  user User? @relation(fields: [userId], references: [id])
+  user         User?         @relation(fields: [userId], references: [id])
+  organization Organization? @relation(fields: [organizationId], references: [id])
 
   @@index([timestamp])
   @@index([entityType, entityId])
   @@index([userId])
+  @@index([organizationId])
 }
 
 // ── Entités campagne (refonte) ──
@@ -239,18 +265,21 @@ model AuditLog {
 // registre, runs, écarts, export). Les règles de rapprochement sont portées
 // par la campagne (paramétrables, modifiables à tout moment).
 model Campaign {
-  id          String         @id @default(uuid())
-  name        String
-  type        CampaignType
-  category    String? // catégorisation libre (ex. canal, type d'opération)
-  status      CampaignStatus @default(DRAFT)
-  periodStart DateTime?
-  periodEnd   DateTime?
-  rules       Json // règles de réconciliation (par défaut selon le type)
-  stats       Json? // dernières statistiques agrégées
-  createdBy   String?
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
+  id             String         @id @default(uuid())
+  organizationId String
+  name           String
+  type           CampaignType
+  category       String? // catégorisation libre (ex. canal, type d'opération)
+  status         CampaignStatus @default(DRAFT)
+  periodStart    DateTime?
+  periodEnd      DateTime?
+  rules          Json // règles de réconciliation (par défaut selon le type)
+  stats          Json? // dernières statistiques agrégées
+  createdBy      String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
 
   sources      DataSource[]
   importBatches ImportBatch[]
@@ -263,6 +292,7 @@ model Campaign {
   @@index([type])
   @@index([status])
   @@index([createdAt])
+  @@index([organizationId])
 }
 
 // Source de données d'une campagne, rattachée à un côté (LEFT/RIGHT).

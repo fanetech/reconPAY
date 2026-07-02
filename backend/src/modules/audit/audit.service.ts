@@ -4,6 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 
 export interface AuditEntry {
   userId?: string | null;
+  organizationId?: string | null;
   action: string;
   entityType: string;
   entityId?: string | null;
@@ -19,6 +20,7 @@ export class AuditService {
     await this.prisma.auditLog.create({
       data: {
         userId: entry.userId ?? null,
+        organizationId: entry.organizationId ?? null,
         action: entry.action,
         entityType: entry.entityType,
         entityId: entry.entityId ?? null,
@@ -27,9 +29,10 @@ export class AuditService {
     });
   }
 
-  /** Consultation (SUPERVISOR/ADMIN uniquement, cf. contrôleur). */
-  async list(limit = 100) {
+  /** Consultation, cloisonnée à la structure (SUPERVISOR/ADMIN, cf. contrôleur). */
+  async list(organizationId: string, limit = 100) {
     return this.prisma.auditLog.findMany({
+      where: { organizationId },
       orderBy: { timestamp: 'desc' },
       take: Math.min(limit, 500),
       include: {
