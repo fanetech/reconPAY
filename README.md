@@ -1,14 +1,15 @@
-# Plateforme de réconciliation des paiements multi-canaux
+# Plateforme intelligente de réconciliation des paiements multi-canaux
 
 Plateforme de **réconciliation automatique des transactions de paiement**
-(TPE, mobile money, e-commerce, virements) augmentée d'un **module de détection
-d'anomalies par apprentissage automatique**.
+(TPE, mobile money, e-commerce, virements) organisée par **campagnes**, augmentée
+d'un **moteur d'indicateurs de pilotage et d'alertes par règles et seuils
+paramétrables** — un système déterministe et explicable.
 
-> **Principe fondamental** : l'IA détecte et propose, l'humain décide et valide.
-> Aucune action corrective automatique (RG-10).
+> **Principe fondamental** : le système détecte et propose, l'humain décide et
+> valide. Aucune action corrective automatique (RG-10).
 
 Voir [`CLAUDE.md`](./CLAUDE.md) pour le contexte complet (architecture, conventions,
-règles de gestion, jalons).
+règles de gestion, jalons, perspectives).
 
 ---
 
@@ -18,15 +19,14 @@ règles de gestion, jalons).
 |---|---|---|---|
 | Console back-office | [`frontend/`](./frontend) | Next.js (App Router) + TypeScript | 3000 |
 | API métier | [`backend/`](./backend) | NestJS + TypeScript + Prisma | 3001 |
-| Détection d'anomalies | [`ai-service/`](./ai-service) | Python 3.11 + FastAPI | 8000 |
 | Base de données | — | PostgreSQL 16 | 5432 |
 | Cache / temps réel | — | Redis 7 | 6379 |
 
 Types partagés back/front dans [`shared/`](./shared). Orchestration Docker dans
 [`infra/`](./infra).
 
-**Flux** : Front → Backend (REST, cookies HttpOnly) → Service IA (REST interne).
-Le service IA n'est jamais appelé directement par le front.
+**Flux** : Front → Backend (REST, cookies HttpOnly, via routes proxy Next.js).
+Le backend calcule les indicateurs (cache Redis) et évalue les règles d'alerte.
 
 ---
 
@@ -39,20 +39,16 @@ Prérequis : Docker + Docker Compose.
 cp infra/.env.example infra/.env
 #    (adapter les mots de passe avant tout déploiement réel)
 
-# 2. Lancer les 5 conteneurs
+# 2. Lancer les 4 conteneurs
 cd infra
 docker compose --env-file .env up --build
 ```
 
 Une fois les conteneurs démarrés :
 
-- Console : <http://localhost:3000> — affiche le statut des 3 services.
+- Console : <http://localhost:3000>
 - API health : <http://localhost:3001/api/health>
-- API health agrégé (+ ping IA) : <http://localhost:3001/api/health/aggregate>
-- Service IA health : <http://localhost:8000/health>
-
-**Critère de réussite J0** : la console affiche « OK » pour le frontend, le
-backend et le service IA — le statut de l'IA remontant via le backend.
+- API health agrégé (base + Redis) : <http://localhost:3001/api/health/aggregate>
 
 ---
 
@@ -65,14 +61,6 @@ npm install
 npm run start:dev      # http://localhost:3001
 ```
 
-### Service IA (FastAPI)
-```bash
-cd ai-service
-python3.11 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000   # http://localhost:8000
-```
-
 ### Frontend (Next.js)
 ```bash
 cd frontend
@@ -80,8 +68,8 @@ npm install
 npm run dev            # http://localhost:3000
 ```
 
-> En local sans Docker, le backend cible `http://localhost:8000` pour l'IA et
-> le frontend `http://localhost:3001` pour le backend (valeurs par défaut).
+> En local sans Docker, le frontend cible `http://localhost:3001` pour le
+> backend (valeur par défaut).
 
 ---
 
@@ -93,7 +81,7 @@ npm run dev            # http://localhost:3000
 | J1 — Ingestion & modèle de données | ✅ Terminé |
 | J2 — Réconciliation déterministe | ✅ Terminé |
 | J3 — Workflow écarts & RBAC | ✅ Terminé |
-| J4 — Service IA & détection | ✅ Terminé |
+| J4 — Indicateurs de pilotage & alertes par seuils | ✅ Terminé |
 | J5 — Dashboard, rapports & déploiement | ✅ Terminé |
 
 Détail des jalons dans [`CLAUDE.md`](./CLAUDE.md) (§9). Déploiement :
@@ -105,14 +93,22 @@ Détail des jalons dans [`CLAUDE.md`](./CLAUDE.md) (§9). Déploiement :
 |---|---|---|
 | `/login` | — | Connexion (cookie HttpOnly) |
 | `/dashboard` | tous | Indicateurs temps quasi-réel (Recharts) + rapports |
-| `/reconciliation` | tous (run: analyste/superviseur) | Lancer, taux, tableau filtrable, écarts |
-| `/discrepancies` | tous (traitement: analyste/superviseur) | Workflow des écarts, validation superviseur |
-| `/alerts` | tous (qualif: analyste/superviseur) | Alertes IA triées par criticité |
+| `/campaigns` | tous (actions: analyste/superviseur) | Campagnes de réconciliation : sources, import, rapprochement, pilotage (KPI), alertes, règles |
+| `/alerts` | tous (qualif: analyste/superviseur) | Alertes par seuils, par campagne, triées par criticité |
 | `/audit` | superviseur/admin | Piste d'audit |
-| `/admin` | admin | Gestion utilisateurs/rôles + paramétrage des règles (RuleConfig) |
+| `/admin` | admin | Gestion utilisateurs/rôles + paramétrage des règles et seuils (RuleConfig, dont `alerting.rules`) |
 
 > Interface refondue avec **shadcn/ui** (Radix + Tailwind), navigation à sidebar,
 > thème sombre/clair commutable.
 
 Comptes de test (mot de passe `Password123!`) : `analyst@`, `supervisor@`,
 `admin@demo.local`.
+
+---
+
+## Perspectives
+
+L'apprentissage automatique (détection d'anomalies par modèles de séries
+temporelles ou d'isolement, seuils adaptatifs, suggestions apprenantes) est une
+**perspective d'évolution** documentée dans [`CLAUDE.md`](./CLAUDE.md) §12 —
+il ne fait pas partie de la v1.

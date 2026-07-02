@@ -10,9 +10,11 @@
 
 ### 1.1. Objectif
 
-Construire une **plateforme de réconciliation automatique des transactions de paiement multi-canaux**, augmentée d'un **module de détection d'anomalies par apprentissage automatique**.
+> Thème : **« Conception et mise en œuvre d'une plateforme intelligente de réconciliation automatique des transactions de paiement »**
 
-Le système ingère des transactions provenant de plusieurs canaux (TPE, mobile money, e-commerce, virements), les rapproche automatiquement avec les fichiers de règlement des partenaires, identifie les écarts, et détecte de manière proactive les anomalies opérationnelles (incidents canal) et métier (comportements marchands suspects).
+Construire une **plateforme de réconciliation automatique des transactions de paiement multi-canaux**, augmentée d'un **moteur d'indicateurs de pilotage et d'alertes fondées sur des règles et des seuils paramétrables** — un système déterministe et explicable.
+
+Le système ingère des transactions provenant de plusieurs canaux (TPE, mobile money, e-commerce, virements), les rapproche automatiquement avec les fichiers de règlement des partenaires, identifie les écarts, calcule des indicateurs de pilotage en continu et alerte de manière proactive quand un seuil est franchi (taux d'échec d'un canal, chute du taux de rapprochement, écarts en souffrance).
 
 ### 1.2. Contexte métier
 
@@ -21,10 +23,10 @@ Le système ingère des transactions provenant de plusieurs canaux (TPE, mobile 
 - **Utilisateurs** : équipe back-office (analystes, superviseurs) + administrateurs.
 - **Devise principale** : FCFA (XOF), sans décimales par convention métier (montants entiers).
 
-### 1.3. Principe fondamental de l'IA
+### 1.3. Principe fondamental
 
-> **L'IA détecte et propose, l'humain décide et valide.**
-> La détection d'anomalies ne déclenche **JAMAIS** d'action corrective automatique sur les transactions ou les règlements. Elle se limite à alerter et à suggérer. Tout ajustement financier passe par une validation humaine. Ce principe est non négociable (exigence réglementaire + sécurité).
+> **Le système détecte et propose, l'humain décide et valide.**
+> Le moteur d'alertes ne déclenche **JAMAIS** d'action corrective automatique sur les transactions ou les règlements. Il se limite à alerter et à suggérer. Tout ajustement financier passe par une validation humaine. Ce principe est non négociable (exigence réglementaire + sécurité).
 
 ---
 
@@ -33,8 +35,7 @@ Le système ingère des transactions provenant de plusieurs canaux (TPE, mobile 
 | Couche | Technologie | Notes |
 |---|---|---|
 | Front-end | **Next.js 14** (App Router) + TypeScript | Console web back-office uniquement |
-| Back-end | **NestJS** + TypeScript | API REST, logique métier, orchestration |
-| Service IA | **Python 3.11 + FastAPI** | Prophet + Isolation Forest |
+| Back-end | **NestJS** + TypeScript | API REST, logique métier, indicateurs & alertes |
 | ORM | **Prisma** | Schéma déclaratif, migrations |
 | Base de données | **PostgreSQL 16** | Données transactionnelles |
 | Cache / temps réel | **Redis 7** | Compteurs glissants, cache, agrégats |
@@ -46,7 +47,6 @@ Le système ingère des transactions provenant de plusieurs canaux (TPE, mobile 
 
 ### Versions et contraintes
 - Node.js : 20 LTS
-- Python : 3.11
 - Tout en TypeScript strict côté back et front (`strict: true`).
 - Pas de dépendance cloud propriétaire (souveraineté des données : déploiement on-premise).
 
@@ -59,13 +59,14 @@ reconciliation-platform/
 ├── backend/                # API NestJS
 │   ├── src/
 │   │   ├── modules/
-│   │   │   ├── ingestion/        # F1 — ingestion des flux
-│   │   │   ├── reconciliation/   # F2 — moteur de réconciliation
-│   │   │   ├── discrepancy/      # F3 — gestion des écarts
-│   │   │   ├── anomaly/          # F4 — orchestration des alertes IA
-│   │   │   ├── dashboard/        # F5 — pilotage & indicateurs
+│   │   │   ├── campaign/         # campagnes : sources, import, rapprochement
+│   │   │   ├── indicators/       # moteur d'indicateurs (KPI par campagne)
+│   │   │   ├── alerting/         # alertes par règles/seuils + qualification
+│   │   │   ├── dashboard/        # pilotage global & agrégats
+│   │   │   ├── reports/          # rapports PDF/Excel
 │   │   │   ├── admin/            # F6 — users, règles, connecteurs
 │   │   │   ├── auth/             # authentification & RBAC
+│   │   │   ├── health/           # santé backend + dépendances
 │   │   │   └── audit/            # piste d'audit transverse
 │   │   ├── common/              # guards, interceptors, decorators, filters
 │   │   ├── config/              # configuration centralisée
@@ -74,16 +75,6 @@ reconciliation-platform/
 │   │   ├── schema.prisma
 │   │   └── migrations/
 │   └── test/
-├── ai-service/             # Service Python FastAPI
-│   ├── app/
-│   │   ├── main.py
-│   │   ├── routers/             # /detect/channel, /detect/merchant
-│   │   ├── models/              # chargement modèles joblib
-│   │   ├── training/            # scripts d'entraînement
-│   │   └── schemas/             # pydantic
-│   ├── notebooks/               # entraînement & évaluation (livrable mémoire)
-│   ├── artifacts/               # modèles sérialisés (.joblib)
-│   └── requirements.txt
 ├── frontend/               # Console Next.js
 │   ├── app/
 │   │   ├── (auth)/login/
@@ -106,11 +97,9 @@ reconciliation-platform/
 ```
 
 ### Communication inter-services
-- Front (Next.js) → Back (NestJS) : REST/JSON, cookies HttpOnly.
-- Back (NestJS) → Service IA (FastAPI) : REST interne, JSON, réseau Docker privé.
+- Front (Next.js) → Back (NestJS) : REST/JSON, cookies HttpOnly (via routes proxy Next.js).
 - Back ↔ PostgreSQL : via Prisma.
-- Back ↔ Redis : compteurs temps réel, cache.
-- Le service IA n'est **jamais** exposé directement au front : il est appelé uniquement par le back.
+- Back ↔ Redis : cache des indicateurs et agrégats, fenêtres de persistance des alertes.
 
 ---
 
@@ -129,12 +118,6 @@ reconciliation-platform/
 - Logique métier dans les **services**, jamais dans les contrôleurs.
 - Erreurs via les exceptions NestJS (`BadRequestException`, etc.) + filtre global.
 - Variables d'environnement via `@nestjs/config`, jamais en dur.
-
-### Service IA (Python)
-- Type hints partout. `pydantic` pour les schémas d'entrée/sortie.
-- Modèles chargés **une seule fois au démarrage** (pas à chaque requête).
-- Endpoints stateless. Aucune écriture en base depuis le service IA.
-- `black` + `ruff` pour le formatage et le lint.
 
 ### Front-end (Next.js)
 - App Router, Server Components par défaut, Client Components quand nécessaire (`'use client'`).
@@ -163,8 +146,8 @@ reconciliation-platform/
 - **SettlementRecord** (partenaire) : `id, partnerRef, amount (BigInt), netAmount (BigInt), fees (BigInt), partnerId, channelId, settlementDate, ingestedAt, reconciliationStatus, matchedTransactionId?`
 - **ReconciliationSession** : `id, startedAt, finishedAt, totalProcessed, matchedCount, discrepancyCount, autoMatchRate (Float), triggeredBy`
 - **Discrepancy** : `id, transactionId?, settlementId?, type (TIMING|FEES|MISSING_INTERNAL|MISSING_PARTNER|DUPLICATE|FORMAT|OTHER), status (OPEN|IN_PROGRESS|RESOLVED|TO_ADJUST|DISCARDED|ESCALATED), suggestedType?, amountGap (BigInt?), assignedTo?, resolvedBy?, validatedBy?, comment?, createdAt, updatedAt`
-- **Alert** (anomalie) : `id, scope (CHANNEL|MERCHANT), targetId, metric, severity (INFO|WARNING|CRITICAL), score (Float), detectedAt, status (OPEN|CONFIRMED|FALSE_POSITIVE|WATCHING), qualifiedBy?, context (Json)`
-- **RuleConfig** : `id, key, value (Json), description, updatedBy, updatedAt` — règles de matching & seuils paramétrables
+- **Alert** : `id, campaignId?, scope (CAMPAIGN|CHANNEL|MERCHANT), targetId, metric, severity (INFO|WARNING|CRITICAL), detectedAt, status (OPEN|CONFIRMED|FALSE_POSITIVE|WATCHING|ESCALATED|RESOLVED), qualifiedBy?, note?, context (Json : valeur observée, opérateur, seuil, explication)` — générée par le moteur de règles/seuils
+- **RuleConfig** : `id, key, value (Json), description, updatedBy, updatedAt` — règles de matching & seuils d'alerte paramétrables (clé `alerting.rules`)
 - **AuditLog** : `id, userId, action, entityType, entityId, details (Json), timestamp` — inaltérable, append-only
 
 ---
@@ -182,7 +165,7 @@ reconciliation-platform/
 - **RG-09** : écart non traité au-delà d'un délai configurable → escalade auto au superviseur.
 - **RG-10** : la détection ne déclenche jamais d'action auto (humain dans la boucle).
 - **RG-11** : chaque alerte a un niveau de criticité déterminant les notifications.
-- **RG-12** : la qualification d'une alerte alimente le réentraînement.
+- **RG-12** : la qualification d'une alerte (faux positif…) guide l'ajustement des seuils.
 - **RG-13** : tout accès/action sensible journalisé dans la piste d'audit.
 - **RG-14** : moindre privilège (chaque rôle n'accède qu'au nécessaire).
 - **RG-15** : données sensibles protégées, affichage restreint selon le rôle.
@@ -233,16 +216,15 @@ reconciliation-platform/
 **Tâches**
 1. Initialiser le monorepo avec la structure de dossiers (section 3).
 2. Initialiser le projet NestJS dans `backend/`.
-3. Initialiser le projet FastAPI dans `ai-service/`.
-4. Initialiser le projet Next.js dans `frontend/`.
-5. Créer `infra/docker-compose.yml` orchestrant : postgres, redis, backend, ai-service, frontend.
-6. Créer `infra/.env.example` avec toutes les variables.
-7. Ajouter une route `/health` sur chaque service.
-8. Back NestJS : endpoint qui ping le service IA → retourne son statut.
-9. Front Next.js : page qui appelle le back et affiche son statut.
-10. README racine avec instructions de démarrage.
+3. Initialiser le projet Next.js dans `frontend/`.
+4. Créer `infra/docker-compose.yml` orchestrant : postgres, redis, backend, frontend.
+5. Créer `infra/.env.example` avec toutes les variables.
+6. Ajouter une route `/health` sur chaque service.
+7. Back NestJS : endpoint agrégé qui vérifie ses dépendances (base, Redis).
+8. Front Next.js : page qui appelle le back et affiche son statut.
+9. README racine avec instructions de démarrage.
 
-**Critère de réussite** : `docker-compose up` lance les 5 conteneurs ; le front affiche le statut "OK" remontant du back, qui remonte le statut du service IA.
+**Critère de réussite** : `docker-compose up` lance les 4 conteneurs ; le front affiche le statut "OK" remontant du back, qui vérifie ses dépendances.
 
 **Définition de "terminé"** : commits sur `jalon/J0-socle`, README à jour, health-checks fonctionnels.
 
@@ -313,37 +295,26 @@ reconciliation-platform/
 
 ---
 
-### ▶ Jalon J4 — Service IA & détection d'anomalies
-**But** : une anomalie injectée est détectée et alerte.
+### ▶ Jalon J4 — Indicateurs de pilotage & alertes par seuils
+**But** : un indicateur qui franchit un seuil déclenche une alerte visible et qualifiable.
 
-**Tâches (Python — entraînement hors ligne d'abord)**
-1. Notebook `ai-service/notebooks/training.ipynb` :
-   - Charger l'historique (données synthétiques de J1).
-   - Agréger : séries temporelles par canal (volume/heure, taux succès, latence) → Prophet.
-   - Agréger : features par marchand (volume, montant moyen, nb clients, plages horaires) → Isolation Forest.
-   - Entraîner Prophet (saisonnalités jour/semaine + jours fériés BF) et Isolation Forest.
-   - Évaluer : MAPE (Prophet), précision/rappel (Isolation Forest sur échantillon labellisé manuellement).
-   - Sérialiser les modèles dans `ai-service/artifacts/` (joblib).
-2. Service FastAPI :
-   - Charger les modèles au démarrage.
-   - `POST /detect/channel` : reçoit série temporelle agrégée → score + alerte si résidu hors intervalle.
-   - `POST /detect/merchant` : reçoit features marchand → score d'isolement + alerte si atypique.
-   - Schémas pydantic en entrée/sortie. **Aucune écriture en base.** RG-10 respecté.
+**Tâches (NestJS)**
+1. Module `indicators` — référentiel d'indicateurs par campagne :
+   - Taux de réconciliation automatique, volumes par canal, taux d'échec par canal, latence moyenne gauche↔droite, écarts ouverts, délai moyen de traitement des écarts.
+   - Calcul par agrégation SQL, cache Redis (TTL 60 s), recalcul planifié (cron) + à la demande.
+   - Endpoint REST de lecture (`GET /campaigns/:id/indicators`).
+2. Module `alerting` — moteur de règles/seuils :
+   - Règles stockées dans `RuleConfig` (clé `alerting.rules`) : métrique, opérateur, seuil, criticité, fenêtre de persistance. Paramétrables **sans code** (ENF-15), édition réservée à l'ADMIN.
+   - Évaluateur planifié (cron) : parcourt les indicateurs, déclenche une `Alert` quand une règle est satisfaite (ex. taux d'échec > 20 % → CRITICAL), avec contexte explicable (valeur observée, seuil, explication en français).
+   - Idempotence : alertes OUVERTES recalculées, alertes qualifiées conservées.
+   - Endpoint qualification d'alerte (CU-11) : CONFIRMED/FALSE_POSITIVE/WATCHING + escalade/résolution. **Aucune action corrective automatique** (RG-10).
+3. Front :
+   - Onglet "Pilotage" (KPI par campagne) et page "Alertes" triée par criticité.
+   - Actions de qualification, escalade, résolution.
 
-**Tâches (NestJS — intégration)**
-3. Module `anomaly` :
-   - Job planifié (cron) qui agrège les flux récents et appelle le service IA.
-   - Stocke les `Alert` retournées, applique le niveau de criticité (RG-11).
-   - Notifications selon criticité (email/log pour la v1).
-   - Endpoint qualification d'alerte (CU-11) : CONFIRMED/FALSE_POSITIVE/WATCHING (RG-12).
-4. Front :
-   - Page "Alertes" : liste triée par criticité.
-   - Détail d'une alerte avec graphique (série + bande normale, ou position du marchand).
-   - Actions de qualification.
+**Critère de réussite** : injecter des écarts → le taux d'échec du canal franchit le seuil → alerte CRITICAL générée et visible dans le front avec son explication.
 
-**Critère de réussite** : injecter une chute de volume simulée → alerte générée et visible dans le front avec son contexte graphique.
-
-**Note** : ne pas sur-optimiser. Modèle simple + interprétable + bien évalué > modèle complexe.
+**Note** : système déterministe et explicable — chaque alerte cite la valeur observée, l'opérateur et le seuil qui l'ont déclenchée.
 
 ---
 
@@ -364,7 +335,7 @@ reconciliation-platform/
    - Documenter la procédure de déploiement.
    - Préparer le jeu de données de démonstration.
 
-**Critère de réussite** : la chaîne complète tourne — ingestion → réconciliation → traitement écart → détection anomalie → tableau de bord → rapport.
+**Critère de réussite** : la chaîne complète tourne — ingestion → réconciliation → traitement écart → alerte par seuils → tableau de bord → rapport.
 
 ---
 
@@ -376,7 +347,7 @@ reconciliation-platform/
 - Travailler par petits incréments, committer souvent avec des messages clairs.
 
 ### Règles impératives
-- ❌ **Jamais** d'action corrective automatique depuis l'IA (RG-10).
+- ❌ **Jamais** d'action corrective automatique depuis le moteur d'alertes (RG-10).
 - ❌ **Jamais** de secrets/mots de passe en dur — toujours via variables d'environnement.
 - ❌ **Jamais** stocker l'auth en localStorage côté front (cookies HttpOnly only).
 - ❌ Pas de `any` en TypeScript.
@@ -400,11 +371,11 @@ reconciliation-platform/
 
 | Jalon | Statut | Date | Notes |
 |---|---|---|---|
-| J0 — Socle | ✅ Terminé | 2026-06-18 | Monorepo + 3 services + docker-compose + health-checks de bout en bout (5 conteneurs healthy). |
+| J0 — Socle | ✅ Terminé | 2026-06-18 | Monorepo + docker-compose + health-checks de bout en bout (4 conteneurs healthy depuis le retrait du service IA le 2026-07-02). |
 | J1 — Ingestion | ✅ Terminé | 2026-06-18 | Schéma Prisma complet + migration + seed + ingestion CSV idempotente (2 connecteurs) + générateur synthétique. |
 | J2 — Réconciliation | ✅ Terminé | 2026-06-19 | Moteur déterministe (RG-01→05, seuils RuleConfig) + sessions + écarts typés + écrans front (lancer, taux, tableau filtrable, liste écarts). Taux validé 92,3%. |
 | J3 — Écarts & RBAC | ✅ Terminé | 2026-06-19 | Auth JWT (cookies HttpOnly, argon2) + guards RBAC (matrice §7) + workflow écarts (qualifier/résoudre/valider/escalader, RG-06/07) + audit append-only + escalade auto (RG-09) + écrans front par rôle. |
-| J4 — IA | ✅ Terminé | 2026-06-19 | Service FastAPI (détection canal par série + marchand Isolation Forest, modèle entraîné au boot) + module anomaly (cron, agrégation SQL, alertes typées par criticité RG-11, qualification RG-12) + front Alertes avec graphique. |
+| J4 — Indicateurs & alertes | ✅ Terminé | 2026-07-02 | ~~Détection ML (retirée le 2026-07-02)~~ → moteur d'indicateurs (KPI par campagne, cache Redis, cron) + moteur d'alertes par règles/seuils (RuleConfig `alerting.rules`, évaluateur cron, alertes explicables, qualification RG-12) + onglet Pilotage + front Alertes. |
 | J5 — Dashboard & déploiement | ✅ Terminé | 2026-06-19 | Tableau de bord Recharts (volumes/canal, taux, écarts, alertes, santé) avec cache Redis + rapports PDF/Excel (restriction rôle) + docker-compose prod + doc déploiement + script démo. |
 
 > Légende : ⬜ À faire · 🟨 En cours · ✅ Terminé
@@ -441,10 +412,30 @@ reconciliation-platform/
 - 2026-06-19 (Post-J5/Admin) — Module **admin** (F6, réservé ADMIN §7) : CRUD utilisateurs (argon2, désactivation sans suppression pour préserver l'audit) + édition des `RuleConfig` (ENF-15). Écran front `/admin` (gestion users + règles), actions auditées.
 - 2026-06-25 (Refonte/Campagnes — branche `refonte/campagnes`) — Refonte vers un modèle **piloté par campagne** (cf. `docs/CONCEPTION-CAMPAGNES.md`). Canevas pivot `LedgerEntry` (side LEFT/RIGHT), sources configurables (CSV/Excel/SQL/API), staging avant chargement, 4 types de réconciliation, règles paramétrables par campagne, IA enrichie. Livraison en 6 lots.
 - 2026-06-25 (Lot 1) — Schéma campagnes (Campaign+rules, DataSource, ImportBatch, LedgerEntry, MatchRun, MatchResult, CampaignDiscrepancy) + migration `campaigns`. Module `campaign` (CRUD + règles par défaut selon le type + édition à tout moment). Front : liste `/campaigns`, création (type→règles), détail à onglets, éditeur de règles. Ancien modèle (Transaction/Settlement) conservé temporairement, retiré au Lot 3.
+- 2026-07-02 (Campagnes/Règles) — Stratégie de rapprochement **exclusive** par campagne (`strategy`: NORMALIZATION ou MANUAL) + suggestions d'appariement en aide au résidu (`assist`). Éditeur de règles double-mode (formulaire ↔ JSON synchronisés). Onglets « Manuel & IA » et « Écarts » fusionnés dans « Rapprochement ».
+- 2026-07-02 (**Recentrage du thème**) — Nouveau thème : « Conception et mise en œuvre d'une plateforme intelligente de réconciliation automatique des transactions de paiement ». **Retrait complet du service IA** (Python/FastAPI, détecteurs canal/marchand, réentraînement) au profit d'un **moteur d'indicateurs** (module `indicators` : KPI par campagne, agrégations SQL, cache Redis TTL 60 s, cron 5 min) et d'un **moteur d'alertes par règles/seuils** (module `alerting` : règles dans RuleConfig `alerting.rules` — métrique/opérateur/seuil/criticité/fenêtre —, évaluateur cron 10 min, alertes explicables, aucune action auto RG-10). Les suggestions d'appariement sont réimplémentées en TypeScript (similarité de Levenshtein + proximité de montant — déterministe). Migrations : `remove_ml_fields` (Alert.score, aiSuggestion, aiCategory supprimés ; aiRiskScore → riskScore), `alert_scope_campaign` (scope CAMPAIGN). La stack passe de 5 à 4 conteneurs. L'IA devient une **perspective d'évolution** (section « Perspectives »).
 
 ---
 
-## 12. Glossaire métier
+## 12. Perspectives d'évolution (hors périmètre v1)
+
+L'apprentissage automatique est une **perspective**, pas une fonctionnalité de la v1 :
+
+- **Détection d'anomalies par ML** : compléter le moteur de seuils par des modèles
+  (séries temporelles pour les incidents canal, détection non supervisée type
+  Isolation Forest pour les profils marchands atypiques) capables de repérer des
+  dérives qu'aucun seuil fixe ne capture.
+- **Suggestions de rapprochement apprenantes** : apprendre des appariements manuels
+  confirmés pour améliorer le score des suggestions par similarité.
+- **Seuils adaptatifs** : calibrer automatiquement les seuils d'alerte à partir de
+  l'historique des indicateurs et des qualifications (RG-12), au lieu de valeurs fixes.
+
+Toute évolution restera soumise au principe fondamental (§1.3) : le système propose,
+l'humain décide — aucune action corrective automatique.
+
+---
+
+## 13. Glossaire métier
 
 - **Réconciliation** : rapprochement entre transactions internes et règlements partenaires.
 - **Écart (discrepancy)** : transaction sans contrepartie ou avec divergence.
@@ -455,6 +446,6 @@ reconciliation-platform/
 - **MID / TID** : Merchant ID / Terminal ID.
 - **MCC** : Merchant Category Code.
 - **Chargeback** : contestation d'un paiement par le client.
-- **Faux positif** : alerte d'anomalie qui n'en était pas une.
-- **Prophet** : modèle de prévision de séries temporelles (détection par résidus).
-- **Isolation Forest** : modèle de détection d'anomalies multi-dimensionnel non supervisé.
+- **Faux positif** : alerte qui, après investigation humaine, ne révèle aucun problème réel.
+- **Indicateur (KPI)** : valeur de pilotage calculée sur le registre (taux de rapprochement, taux d'échec par canal, latence…).
+- **Règle de seuil** : condition paramétrable (métrique, opérateur, seuil, criticité) qui déclenche une alerte.

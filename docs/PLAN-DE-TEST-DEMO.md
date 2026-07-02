@@ -1,6 +1,7 @@
 # Plan de test & scénario de démonstration — Soutenance
 
-> Plateforme de réconciliation par campagnes (+ détection d'anomalies IA).
+> Plateforme de réconciliation par campagnes (+ indicateurs de pilotage et
+> alertes par règles/seuils).
 > Ce document est un script de démonstration pas-à-pas, à dérouler dans le
 > navigateur. Durée estimée : **10–12 minutes**. Chaque étape indique le
 > **résultat attendu** (à montrer au jury).
@@ -14,7 +15,7 @@
    cd infra
    docker compose --env-file .env up -d
    ```
-2. Vérifier que les **5 conteneurs** sont `healthy` :
+2. Vérifier que les **4 conteneurs** sont `healthy` :
    ```bash
    docker compose --env-file .env ps
    ```
@@ -56,7 +57,7 @@ chaque rôle ne voit que ce qui le concerne (moindre privilège, RG-14).
 | 2.5 | Modifier une valeur (ex. `dateWindow.days` → 3) → **Enregistrer** | « Règles enregistrées » |
 
 **À dire** : les règles sont **paramétrables par campagne, sans toucher au code**
-(ENF-15). Elles pilotent le moteur et cadrent les suggestions de l'IA.
+(ENF-15). Elles pilotent le moteur et cadrent les suggestions par similarité.
 
 ---
 
@@ -90,30 +91,39 @@ de date), écarts **typés automatiquement**, traçabilité (chaque run est horo
 
 ---
 
-## 5. L'IA en renfort (2 min)
+## 5. Suggestions, pilotage & alertes par seuils (3 min)
 
-### 5.a — Matching flou (onglet **Manuel & IA**)
+### 5.a — Suggestions par similarité (onglet **Rapprochement**)
 | Étape | Action | Résultat attendu |
 |---|---|---|
-| 5.1 | Consulter les suggestions de l'IA sur les non-appariés | Paires proposées avec **score de confiance** |
+| 5.1 | **Générer les suggestions** sur les non-appariés | Paires proposées avec **score** et **explication** (références proches, montants identiques) |
 | 5.2 | Confirmer une suggestion | La paire devient rapprochée |
 
 **À dire** : sur des références **non identiques** que le moteur déterministe ne
-peut pas rapprocher, l'IA **propose** un appariement scoré ; l'humain **confirme**
-(RG-10 : l'IA propose, l'humain décide).
+peut pas rapprocher, le système **propose** un appariement scoré et expliqué
+(similarité de Levenshtein + proximité de montant) ; l'humain **confirme**
+(RG-10 : le système propose, l'humain décide).
 
-### 5.b — Détection d'anomalies (menu **Alertes**)
+### 5.b — Indicateurs de pilotage (onglet **Pilotage**)
 | Étape | Action | Résultat attendu |
 |---|---|---|
-| 5.3 | **Lancer la détection** | Alertes triées par criticité (canal / marchand) |
-| 5.4 | Lire une alerte canal | Explication + mini-graphique (série + bande de normalité) |
-| 5.5 | Qualifier une alerte en **Faux positif** | Statut mis à jour |
-| 5.6 | Cliquer **Réentraîner le modèle** | « Modèle réentraîné (N faux positifs intégrés) » |
+| 5.3 | Ouvrir l'onglet **Pilotage** | KPI : taux auto-match, écarts ouverts, latence, volumes et **taux d'échec par canal** |
 
-**À dire** : deux IA — **série temporelle** (pics/chutes de volume, interprétable)
-et **Isolation Forest** (profils atypiques). La qualification **alimente le
-réentraînement** (RG-12) : l'IA apprend de vos décisions et cesse de signaler les
-faux positifs. Aucune action automatique sur les transactions (RG-10).
+**À dire** : indicateurs calculés en continu (cache Redis, rafraîchis ≤ 1 min),
+par agrégation SQL directe — chaque valeur est vérifiable.
+
+### 5.c — Alertes par seuils (onglet **Alertes**)
+| Étape | Action | Résultat attendu |
+|---|---|---|
+| 5.4 | **Évaluer les seuils** | Alertes triées par criticité, chacune avec son **explication** (« Taux d'échec du canal X à 33 % (> seuil 20 %) ») |
+| 5.5 | Qualifier une alerte en **Faux positif** | Statut mis à jour, carte estompée |
+| 5.6 | (admin) Montrer **Administration → Règles** : `alerting.rules` | Seuils modifiables **sans code** |
+
+**À dire** : moteur d'alertes **déterministe et explicable** — des règles
+métrique/opérateur/seuil/criticité stockées en base (ENF-15), évaluées
+périodiquement sur les indicateurs. La qualification guide l'ajustement des
+seuils (RG-12). Aucune action automatique sur les transactions (RG-10).
+L'apprentissage automatique est une **perspective d'évolution** (CLAUDE.md §12).
 
 ---
 
@@ -154,9 +164,9 @@ par superviseur/admin.
 | Règle | Où la montrer |
 |---|---|
 | **RG-01→05** (matching : clé, frais, fenêtre, unicité) | étape 4 |
-| **RG-10** (IA propose, humain décide) | étapes 5.a, 5.b |
-| **RG-11** (alertes par criticité) | étape 5.3 |
-| **RG-12** (qualification → réentraînement) | étapes 5.5–5.6 |
+| **RG-10** (le système propose, l'humain décide) | étapes 5.a, 5.c |
+| **RG-11** (alertes par criticité) | étape 5.4 |
+| **RG-12** (qualification → ajustement des seuils) | étapes 5.5–5.6 |
 | **RG-13/14** (audit, moindre privilège) | étape 6 |
 | **ENF-15** (règles paramétrables sans code) | étape 2 |
 
@@ -164,10 +174,10 @@ par superviseur/admin.
 
 ## Annexe — Vérification automatique (pour soi, avant la soutenance)
 
-Un script vérifie toute la chaîne en une commande (26 contrôles). Depuis la
+Un script vérifie toute la chaîne en une commande (28 contrôles). Depuis la
 racine du projet, la plateforme étant démarrée :
 
 ```bash
 bash docs/e2e-check.sh
 ```
-Résultat attendu : **26 réussis, 0 échoué**.
+Résultat attendu : **28 réussis, 0 échoué**.

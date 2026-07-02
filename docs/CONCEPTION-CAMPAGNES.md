@@ -107,7 +107,7 @@ campagne**, stockées en JSON (`Campaign.rules`). Cycle de vie :
 - **proposées par défaut selon le type** à la création de la campagne,
 - **ajustables pendant l'import** des données,
 - **modifiables à tout moment** avant chaque run,
-- **lues par l'IA** pour cadrer ses suggestions, et **l'IA peut en suggérer**.
+- **lues par le moteur de rapprochement et de suggestions** à chaque exécution.
 
 ### Règles communes (tous types de rapprochement)
 - **Clé de rapprochement** : champ(s) de référence + normalisation (retirer préfixe
@@ -125,14 +125,14 @@ campagne**, stockées en JSON (`Campaign.rules`). Cycle de vie :
 | `TRANSACTION_SETTLEMENT` | barème de frais par canal/partenaire ; détection doublon de règlement |
 | `TRANSACTION_PAYMENT` | clé sur id paiement/autorisation ; tolérance de capture partielle |
 | `EXTERNAL_VALIDATION` | table de correspondance des statuts (interne↔externe) ; règles de correction proposées |
-| `VALIDATION_EXPORT` | critères de validation (seuil montant, absence d'anomalie, catégorie autorisée) ; seuil de score de risque IA → revue humaine obligatoire ; format d'export |
+| `VALIDATION_EXPORT` | critères de validation (seuil montant, absence d'alerte, catégorie autorisée) ; seuil de score de risque → revue humaine obligatoire ; format d'export |
 
-### Exploitation par l'IA
-- **Lit** les règles pour borner ses suggestions (le matching flou reste dans les
-  tolérances définies).
-- **Suggère** des règles à l'ingestion (préfixe de référence récurrent, tolérance
-  = frais récurrents détectés…).
-- **Apprend** des résolutions passées → propose des règles de correction.
+### Exploitation par les suggestions
+- Le moteur de suggestions par similarité **lit** les règles pour borner ses
+  propositions (les appariements suggérés restent dans les tolérances définies).
+- La stratégie de rapprochement est **exclusive** (`strategy`: NORMALIZATION ou
+  MANUAL) et les suggestions (`assist`) s'appliquent au **résidu** de la
+  stratégie active.
 
 ## 4. Les 4 types de réconciliation
 
@@ -164,18 +164,18 @@ l'accès SQL est restreint au `SELECT`.
 
 ---
 
-## 6. Apport de l'IA (service FastAPI étendu)
+## 6. Assistance intégrée (suggestions déterministes)
 
-| Fonction IA | Endpoint | Principe |
+> Depuis le recentrage du 2026-07-02, l'assistance est **intégrée au backend
+> NestJS** (plus de service Python) et entièrement déterministe.
+
+| Fonction | Endpoint | Principe |
 |---|---|---|
-| **Mapping de colonnes** | `/ai/suggest-mapping` | reçoit les en-têtes + échantillon → propose colonne→champ canevas (montant/date/réf) avec confiance |
-| **Matching flou** | `/ai/fuzzy-match` | sur les LEFT non appariés, propose le RIGHT le plus probable (similarité réf + proximité montant/date) + score |
-| **Suggestion de correction** | `/ai/suggest-correction` | d'après l'historique des résolutions, propose la correction d'un écart récurrent |
-| **Score de risque** | `/detect/merchant` (réutilisé) + `/ai/risk` | priorise les transactions à revoir avant export |
-| **Catégorisation auto** | `/ai/categorize` | clustering/règles → `aiCategory` sur les lignes chargées |
+| **Mapping de colonnes** | heuristique à l'import | devine colonne→champ canevas d'après les en-têtes (réf/montant/date…) |
+| **Suggestions d'appariement** | `GET /campaigns/:id/match/suggestions` | sur les lignes non appariées, similarité de Levenshtein sur les références (70 %) + proximité de montant (30 %), affectation un-à-un par score décroissant, seuil 0,6, **explication en français** |
 
-Tout est **suggestion scorée** ; l'humain valide. Aucune écriture en base depuis
-l'IA (RG-10).
+Tout est **suggestion scorée et expliquée** ; l'humain confirme chaque paire
+(`POST /match/manual`). Aucune action automatique (RG-10).
 
 ---
 
@@ -185,11 +185,13 @@ l'IA (RG-10).
 - **Détail campagne** (onglets) :
   1. **Sources** — configurer CSV/Excel/SQL/API par côté (LEFT/RIGHT).
   2. **Import (staging)** — lancer l'import, voir l'aperçu des lignes normalisées,
-     le mapping (avec suggestions IA), le rapport de validation → **Valider le chargement**.
-  3. **Rapprochement** — lancer le run, voir le taux, les appariements (dont les
-     suggestions IA à confirmer), les écarts par catégorie.
-  4. **Écarts** — workflow de traitement (réutilise J3) + suggestions de correction.
-  5. **Validation & export** — valider la liste, exporter (CSV/Excel/PDF).
+     le mapping (deviné), le rapport de validation → **Valider le chargement**.
+  3. **Rapprochement** — lancer le run, voir le taux, les écarts détaillés
+     (export CSV/Excel), l'appariement manuel et les suggestions par similarité
+     à confirmer.
+  4. **Pilotage** — indicateurs (KPI) de la campagne.
+  5. **Alertes** — alertes par seuils, qualification, escalade.
+  6. **Validation & export** — valider la liste, exporter (CSV/Excel).
 
 ---
 
@@ -235,17 +237,18 @@ l'IA (RG-10).
 - Front : configuration de ces sources.
 - **Critère** : importer depuis une requête SQL et depuis une API de test.
 
-### Lot 6 — Rapprochement manuel (un à un) + IA enrichie
+### Lot 6 — Rapprochement manuel (un à un) + suggestions
 - **Mode un-à-un** : apparier/délier manuellement une ligne LEFT ↔ RIGHT
-  (MatchRun mode MANUAL), idéal pour litiges et confirmation des suggestions IA.
-- /ai/suggest-mapping, /ai/fuzzy-match (borné par les règles), /ai/suggest-correction,
-  /ai/categorize, score de risque. Suggestions stockées, jamais d'action auto (RG-10).
-- L'IA **lit les règles de la campagne** et peut **suggérer des règles** à l'import.
-- Front : suggestions IA (mapping, appariements flous à confirmer un-à-un,
-  corrections, risque) avec validation humaine.
-- **Critère** : import avec mapping suggéré ; non-matchés avec propositions IA
-  scorées confirmables un-à-un ; transactions triées par risque avant export ;
-  au moins une règle suggérée par l'IA.
+  (MatchRun mode MANUAL), idéal pour litiges et confirmation des suggestions.
+- Suggestions d'appariement **par similarité** (bornées par les règles de la
+  campagne), mapping de colonnes deviné à l'import. Jamais d'action auto (RG-10).
+- Front : suggestions scorées et expliquées, à confirmer un-à-un.
+- **Critère** : import avec mapping deviné ; non-matchés avec propositions
+  scorées confirmables un-à-un.
+
+> _Note (2026-07-02)_ : la version initiale de ce lot déléguait ces fonctions à
+> un service IA Python ; elles sont désormais intégrées au backend NestJS en
+> heuristiques déterministes (cf. §6), l'IA étant reléguée en perspective (§10.4).
 
 ---
 
@@ -256,133 +259,93 @@ l'IA (RG-10).
 - **Refonte** : casse J1/J2 actuels. On garde l'historique git (commits J0–J5)
   comme point de retour ; la refonte se fait sur une nouvelle base de code.
 - **SQL/API** : surface de sécurité (credentials, lecture seule) — traiter avec soin.
-- **IA** : commencer par des heuristiques robustes (similarité, règles) avant des
-  modèles lourds ; rester interprétable (cohérent avec le cahier).
+- **Assistance** : heuristiques robustes et interprétables (similarité, règles,
+  seuils) ; les modèles d'apprentissage restent une perspective (§10.4).
 
 ---
 
-## 10. Détection d'anomalies — les deux services IA (référence)
+## 10. Indicateurs de pilotage & alertes par seuils (référence)
 
-La plateforme embarque **deux détecteurs distincts**, exposés par le service
-Python/FastAPI (`ai-service`). Le backend les appelle (module `anomaly`),
-stocke les `Alert` produites et les présente dans la page **Alertes**. Principe
-non négociable **RG-10** : l'IA **détecte et propose**, l'humain **qualifie et
-décide** ; aucune action corrective automatique ; le service IA n'écrit jamais
-en base.
+> **Recentrage du 2026-07-02** : la détection d'anomalies par apprentissage
+> automatique (service Python/FastAPI, z-score robuste, Isolation Forest,
+> réentraînement) a été **retirée** au profit d'un moteur déterministe et
+> explicable. L'IA est désormais une **perspective d'évolution** (cf. §10.4).
 
-### 10.1. Détecteur « canal » — série temporelle (z-score robuste)
+Principe non négociable **RG-10** : le système **détecte et alerte**, l'humain
+**qualifie et décide** ; aucune action corrective automatique.
 
-**But** : repérer une **anomalie de volume** dans le temps pour une catégorie de
-canal (chute = incident/panne ; pic = fraude/bug). Fichier :
-`ai-service/app/models/channel_detector.py`.
+### 10.1. Moteur d'indicateurs (module `indicators`)
 
-**Méthode (statistique, sans entraînement) :**
-1. Le backend agrège le **volume de transactions par heure** d'une catégorie
-   (SQL `date_trunc('hour', valueDate)` sur `LedgerEntry`) → une **série**.
-2. Le service calcule la **« normale »** sur l'historique (tous les points sauf
-   le dernier) :
-   - **médiane** = valeur typique (robuste aux extrêmes, contrairement à la moyenne) ;
-   - **MAD** (Median Absolute Deviation) = dispersion typique autour de la médiane ;
-   - **écart estimé** = `MAD × 1.4826` (constante reliant MAD à l'écart-type d'une loi normale).
-3. **Bande de normalité** = `médiane ± 3 × écart`.
-4. Le **dernier point** hors bande → **anomalie**.
-5. **z-score robuste** = `(observé − médiane) / écart` → score + criticité :
-   `|z| ≥ 3` → WARNING, `|z| ≥ 4` → CRITICAL.
+KPI calculés **par campagne** par agrégation SQL directe du registre
+(`LedgerEntry`, `MatchResult`, `CampaignDiscrepancy`) :
 
-> Exemple réel : « volume observé=6, attendu≈1, z=5.0 » → 6 transactions dans une
-> heure alors que la normale est ~1 → hausse à 5 écarts → **CRITICAL**.
+| Indicateur | Définition |
+|---|---|
+| `autoMatchRate` | rapprochées / (rapprochées + en écart) |
+| `volumeByCategory` | volume + montant par canal/catégorie |
+| `failureRateByCategory` | part de lignes en écart par canal |
+| `avgLatencyDays` | délai moyen gauche↔droite des paires rapprochées |
+| `openDiscrepancies` | écarts ouverts (OPEN/IN_PROGRESS/ESCALATED) |
+| `avgResolutionHours` | délai moyen de traitement des écarts clos |
 
-**Pourquoi pas Prophet ?** Le cahier privilégie « simple + interprétable >
-complexe ». Cette méthode est légère (aucun entraînement, aucune dépendance
-lourde), **explicable** (chaque alerte se justifie en une phrase : valeur
-observée vs bande), et suffisante pour des chutes/pics de volume. Choix assumé,
-à présenter comme tel dans le mémoire.
+- Cache **Redis** (TTL 60 s, ENF-03), recalcul planifié (cron 5 min) + endpoint
+  `POST /campaigns/:id/indicators/refresh`.
+- Lecture : `GET /campaigns/:id/indicators` ; affichage dans l'onglet **Pilotage**.
 
-### 10.2. Détecteur « marchand / contrepartie » — Isolation Forest (ML)
+### 10.2. Moteur d'alertes par règles/seuils (module `alerting`)
 
-**But** : repérer un **profil de comportement atypique** (montants anormaux,
-activité nocturne suspecte…). Fichier :
-`ai-service/app/models/merchant_detector.py`. Algorithme : **Isolation Forest**
-(scikit-learn), non supervisé.
+Les règles vivent dans **RuleConfig** (clé `alerting.rules`), paramétrables sans
+modification du code (ENF-15) via l'écran **Admin** (réservé ADMIN) :
 
-**Features (4 dimensions par contrepartie) :**
-`volume` (nb de transactions), `avg_amount` (montant moyen),
-`distinct_customers`, `night_ratio` (part d'activité nocturne, heures < 6h).
+```json
+[
+  { "metric": "autoMatchRate", "operator": "LT", "threshold": 0.8, "severity": "WARNING" },
+  { "metric": "failureRateByCategory", "operator": "GT", "threshold": 0.2, "severity": "CRITICAL" },
+  { "metric": "openDiscrepancies", "operator": "GT", "threshold": 10, "severity": "WARNING", "windowMinutes": 30 }
+]
+```
 
-**Cycle de vie du modèle :**
-1. **Entraînement au démarrage** du service (FastAPI `lifespan`) sur ~2000
-   profils de marchands « normaux » générés de façon déterministe.
-2. Le modèle est **sérialisé** dans `ai-service/artifacts/merchant_iforest.joblib`.
-3. S'il existe au démarrage, il est **rechargé** au lieu d'être ré-entraîné.
-4. À chaque détection : le backend calcule les 4 features réelles
-   (SQL d'agrégation sur `LedgerEntry`) et le service renvoie
-   `is_anomaly` + `score` (plus bas = plus atypique).
+L'évaluateur (cron 10 min + `POST /campaigns/:id/alerts/run`) :
+1. recalcule les indicateurs de la campagne ;
+2. applique chaque règle (métriques campagne → scope `CAMPAIGN` ; taux d'échec
+   par canal → une alerte par canal, scope `CHANNEL`) ;
+3. applique la **fenêtre de persistance** (`windowMinutes`) : la condition doit
+   rester vraie pendant la fenêtre (première observation mémorisée dans Redis)
+   avant de déclencher ;
+4. ne garde que l'alerte **la plus critique** par (portée, cible, métrique) ;
+5. matérialise des `Alert` **explicables** : contexte = valeur observée,
+   opérateur, seuil, explication en français
+   (ex. « Taux d'échec du canal ECOMMERCE à 60 % (> seuil 20 %) »).
 
-**Principe de l'Isolation Forest :** il construit des arbres qui « isolent » les
-points par coupes aléatoires. Un point atypique est isolé en **peu de coupes**
-(il est « loin » des autres) → score d'anomalie élevé. Avantage : pas besoin de
-données labellisées (non supervisé), rapide.
+Idempotence : les alertes **OUVERTES** sont recalculées à chaque évaluation ;
+les alertes **qualifiées** (confirmée, surveillance, escaladée) sont conservées
+et ne sont pas dupliquées.
 
-### 10.3. Comparaison
+### 10.3. Qualification humaine d'une alerte (CU-11)
 
-| | Canal (série temporelle) | Marchand (Isolation Forest) |
-|---|---|---|
-| Nature | Statistique (médiane/MAD) | Machine learning (scikit-learn) |
-| Entraînement | Aucun (calcul à la volée) | Oui, au démarrage, sérialisé `.joblib` |
-| Détecte | Pic/chute de volume dans le temps | Profil multi-critères atypique |
-| Interprétabilité | Très forte (z-score, bande) | Moyenne (score d'isolement) |
-| Entrée | Série horaire d'une catégorie | 4 features d'une contrepartie |
+Inchangée : `OPEN → CONFIRMED / FALSE_POSITIVE / WATCHING`, puis escalade vers
+un superviseur (note d'investigation) et résolution (superviseur). Chaque action
+est auditée. La qualification **guide l'ajustement des seuils** (RG-12) : des
+faux positifs récurrents sur une règle indiquent un seuil à relever.
 
-### 10.4. Qualification humaine d'une alerte (CU-11)
+### 10.4. Perspectives (hors périmètre v1)
 
-Chaque alerte porte 3 actions, qui changent son `status` (tracé dans l'audit) :
+- **Détection ML** en complément des seuils : séries temporelles par canal,
+  détection non supervisée des profils marchands atypiques.
+- **Seuils adaptatifs** calibrés sur l'historique des indicateurs et des
+  qualifications.
+- **Suggestions apprenantes** : améliorer le score de similarité à partir des
+  appariements manuels confirmés.
 
-| Action | Statut | Sens |
-|---|---|---|
-| **Confirmer** | `CONFIRMED` | vraie anomalie |
-| **Faux positif** | `FALSE_POSITIVE` | l'IA s'est trompée |
-| **Surveiller** | `WATCHING` | à garder à l'œil |
+Toute évolution restera soumise à RG-10 : le système propose, l'humain décide.
 
-### 10.5. Boucle d'apprentissage (RG-12) — état & cible
-
-**RG-12** : « la qualification d'une alerte alimente le réentraînement. »
-
-**État initial (lots IA précédents) :** les qualifications étaient seulement
-**stockées** (statut + audit), mais **non réinjectées** dans les modèles — la
-détection suivante ne tenait pas compte des « faux positifs » passés. La boucle
-était *conçue* (données persistées) mais *non branchée*.
-
-**Cible implémentée (réentraînement) :** la qualification influence désormais
-les détections futures, en restant interprétable et conforme à RG-10 (le
-réentraînement est déclenché par l'humain, pas une action corrective automatique
-sur les transactions) :
-
-1. **Mémoire de feedback** : à la qualification, on conserve les **features de
-   l'alerte** (le `context` de l'`Alert` contient déjà la série / les features).
-   - `FALSE_POSITIVE` → exemple « **à ne plus signaler** » (profil en réalité normal).
-   - `CONFIRMED` → exemple « **anomalie avérée** » (profil réellement atypique).
-2. **Réentraînement marchand (Isolation Forest)** : un endpoint/déclencheur
-   `POST /ai/retrain/merchant` reçoit les features normales connues + les
-   contre-exemples (faux positifs ré-injectés comme « normaux ») et **ré-entraîne**
-   le modèle, puis le **re-sérialise** (`.joblib`) et le recharge à chaud.
-3. **Ajustement canal (séries)** : le détecteur n'a pas de modèle entraîné ; le
-   feedback agit via un **seuil par catégorie** mémorisé (si une catégorie génère
-   des faux positifs répétés, on relève son seuil `k` → moins sensible).
-4. **Déclenchement** : bouton **« Réentraîner le modèle »** dans la page Alertes
-   (réservé analyste/superviseur), ou job planifié. Audité (RG-13).
-
-> Garde-fou RG-10 : le réentraînement modifie **le modèle de détection**, jamais
-> les transactions/règlements. Il ne corrige rien automatiquement ; il rend les
-> **futures suggestions** plus pertinentes. L'humain reste dans la boucle.
-
-### 10.6. Flux de bout en bout (récapitulatif)
+### 10.5. Flux de bout en bout (récapitulatif)
 
 ```
 LedgerEntry (canevas)
-  → backend agrège (séries par catégorie / features par contrepartie)
-  → appel service IA (/detect/channel, /detect/merchant)
-  → Alert stockées (criticité, contexte) — RG-11
-  → page Alertes : l'humain qualifie (CONFIRMED / FALSE_POSITIVE / WATCHING) — CU-11
-  → feedback mémorisé → réentraînement (/ai/retrain/merchant) — RG-12
-  → modèle rechargé → détections futures plus pertinentes
+  → moteur d'indicateurs (agrégations SQL, cache Redis)
+  → évaluateur de règles/seuils (RuleConfig alerting.rules)
+  → Alert (criticité, contexte explicable)
+  → console Alertes : qualification humaine (CU-11)
+  → escalade / résolution (superviseur), piste d'audit
 ```

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Test end-to-end de la plateforme (refonte campagnes). Affiche PASS/FAIL.
+# Test end-to-end de la plateforme (campagnes + indicateurs + alertes par seuils).
+# Affiche PASS/FAIL.
 set -u
 F=http://localhost:3000
-AI=http://localhost:8000
 PROJ=/Users/pro/Desktop/my/courses/M2/soutenance/project
 pass=0; fail=0
 ok(){ echo "  ✅ $1"; pass=$((pass+1)); }
@@ -11,9 +11,8 @@ jq_get(){ python3 -c "import sys,json;print(json.load(sys.stdin).get('$1',''))" 
 
 echo "════════ 0. SANTÉ DES SERVICES ════════"
 [ "$(curl -s -o /dev/null -w '%{http_code}' $F/login)" = "200" ] && ok "Frontend /login (200)" || ko "Frontend login"
-[ "$(curl -s $AI/health | jq_get status)" = "ok" ] && ok "Service IA /health (ok)" || ko "Service IA"
-agg=$(curl -s http://localhost:3001/api/health/aggregate | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["status"], d["dependencies"]["aiService"]["status"])')
-[ "$agg" = "ok ok" ] && ok "Backend + ping IA (chaîne santé)" || ko "Chaîne santé backend→IA ($agg)"
+agg=$(curl -s http://localhost:3001/api/health/aggregate | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["status"], d["dependencies"]["database"]["status"], d["dependencies"]["redis"]["status"])')
+[ "$agg" = "ok ok ok" ] && ok "Backend + base + Redis (chaîne santé)" || ko "Chaîne santé ($agg)"
 
 echo "════════ 1. AUTHENTIFICATION & RBAC ════════"
 code=$(curl -s -o /dev/null -w '%{http_code}' $F/api/auth/login -X POST -H "Content-Type: application/json" -d '{"email":"analyst@demo.local","password":"Password123!"}')
@@ -29,9 +28,9 @@ adm_create=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/adm.txt -X POST "$F/
 echo "════════ 2. CAMPAGNE + RÈGLES ════════"
 CID=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns" -H "Content-Type: application/json" -d '{"name":"E2E demo","type":"TRANSACTION_SETTLEMENT","category":"TPE"}' | jq_get id)
 [ -n "$CID" ] && ok "Création campagne ($CID)" || ko "Création campagne"
-rules=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID" | python3 -c 'import sys,json;print(json.load(sys.stdin)["rules"]["stripPrefixes"])')
-[ "$rules" = "['STL-']" ] && ok "Règles par défaut pré-remplies (stripPrefixes STL-)" || ko "Règles défaut ($rules)"
-pr=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/an.txt -X PATCH "$F/api/backend/campaigns/$CID/rules" -H "Content-Type: application/json" -d '{"rules":{"matchKeyFields":["externalRef"],"stripPrefixes":["STL-"],"caseInsensitive":true,"amountTolerance":{"mode":"EXACT","value":0},"considerFees":true,"dateWindow":{"days":2,"businessDays":true},"cardinality":"ONE_TO_ONE","uniqueMatch":true,"detectDuplicates":true}}')
+rules=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID" | python3 -c 'import sys,json;r=json.load(sys.stdin)["rules"];print(r["stripPrefixes"], r.get("strategy"), r.get("assist"))')
+[ "$rules" = "['STL-'] NORMALIZATION True" ] && ok "Règles par défaut (stripPrefixes STL-, stratégie NORMALIZATION, assist)" || ko "Règles défaut ($rules)"
+pr=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/an.txt -X PATCH "$F/api/backend/campaigns/$CID/rules" -H "Content-Type: application/json" -d '{"rules":{"strategy":"NORMALIZATION","assist":true,"manualKeys":{"left":["externalRef"],"right":["externalRef"]},"matchKeyFields":["externalRef"],"stripPrefixes":["STL-"],"caseInsensitive":true,"amountTolerance":{"mode":"EXACT","value":0},"considerFees":true,"dateWindow":{"days":2,"businessDays":true},"cardinality":"ONE_TO_ONE","uniqueMatch":true,"detectDuplicates":true}}')
 [ "$pr" = "200" ] && ok "Édition des règles (200)" || ko "Édition règles ($pr)"
 
 echo "════════ 3. IMPORT CSV → STAGING → COMMIT ════════"
@@ -64,22 +63,26 @@ RUN2=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/match/run" 
 mr2=$(echo "$RUN2" | jq_get matchedCount)
 [ "$mr2" = "6" ] && ok "Re-run idempotent (6 appariés, pas 0)" || ko "Re-run ($mr2)"
 
-echo "════════ 5. IA — MATCHING FLOU + MANUEL ════════"
-fz=$(curl -s -X POST $AI/ai/fuzzy-match -H "Content-Type: application/json" -d '{"left":[{"id":"L1","ref":"PAY-2026-1","amount":15000}],"right":[{"id":"R1","ref":"PAY20261","amount":15000}]}' | python3 -c 'import sys,json;p=json.load(sys.stdin)["pairs"];print(p[0]["score"] if p else 0)')
-awk "BEGIN{exit !($fz>0.8)}" && ok "Matching flou IA (réfs ≠ → score $fz)" || ko "Fuzzy match ($fz)"
-mp=$(curl -s -X POST $AI/ai/suggest-mapping -H "Content-Type: application/json" -d '{"headers":["REFERENCE","MONTANT","DATE_OP"],"sample_rows":[]}' | python3 -c 'import sys,json;s={x["field"]:x["column"] for x in json.load(sys.stdin)["suggestions"]};print(s.get("externalRef"))')
-[ "$mp" = "REFERENCE" ] && ok "Suggestion de mapping IA (REFERENCE→externalRef)" || ko "Suggest mapping ($mp)"
+echo "════════ 5. SUGGESTIONS PAR SIMILARITÉ ════════"
+sg=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/match/suggestions" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("list" if isinstance(d,list) else "err")')
+[ "$sg" = "list" ] && ok "Endpoint suggestions (liste scorée, déterministe)" || ko "Suggestions ($sg)"
 
-echo "════════ 6. DÉTECTION ANOMALIES + RÉENTRAÎNEMENT (RG-12) ════════"
-docker exec reconciliation-postgres psql -U reconciliation -d reconciliation -c "DELETE FROM \"Alert\";" >/dev/null 2>&1
-d1=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/anomalies/run" | jq_get created)
-awk "BEGIN{exit !($d1>0)}" && ok "Détection → $d1 alertes créées" || ko "Détection ($d1)"
-d2=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/anomalies/run" | jq_get created)
-[ "$d1" = "$d2" ] && ok "Détection idempotente (re-run = $d2, pas doublé)" || ko "Détection re-run ($d1 vs $d2)"
-AID=$(curl -s -b /tmp/an.txt "$F/api/backend/anomalies" | python3 -c 'import sys,json;a=[x for x in json.load(sys.stdin) if x["scope"]=="MERCHANT"];print(a[0]["id"] if a else "")')
-curl -s -b /tmp/an.txt -X POST "$F/api/backend/anomalies/$AID/qualify" -H "Content-Type: application/json" -d '{"status":"FALSE_POSITIVE"}' >/dev/null
-rt=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/anomalies/retrain" | jq_get falsePositivesUsed)
-awk "BEGIN{exit !($rt>=1)}" && ok "Réentraînement RG-12 ($rt faux positif intégré)" || ko "Réentraînement ($rt)"
+echo "════════ 6. INDICATEURS + ALERTES PAR SEUILS (RG-10/11/12) ════════"
+rate=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/indicators/refresh" | jq_get autoMatchRate)
+[ "$rate" = "0.75" ] && ok "Indicateurs: taux auto-match 0.75 (12/16)" || ko "Indicateurs ($rate)"
+d1=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/alerts/run" | jq_get created)
+awk "BEGIN{exit !($d1>=2)}" && ok "Évaluation des seuils → $d1 alertes (taux < 80 %, échec canal > 20 %)" || ko "Évaluation seuils ($d1)"
+d2=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/alerts/run" | jq_get created)
+[ "$d1" = "$d2" ] && ok "Évaluation idempotente (re-run = $d2, pas doublé)" || ko "Évaluation re-run ($d1 vs $d2)"
+expl=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/alerts" | python3 -c 'import sys,json;a=json.load(sys.stdin);print("ok" if a and all(x["context"].get("explanation") for x in a) else "vide")')
+[ "$expl" = "ok" ] && ok "Alertes explicables (valeur observée + seuil dans le contexte)" || ko "Explication alertes ($expl)"
+AID=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/alerts" | python3 -c 'import sys,json;a=json.load(sys.stdin);print(a[0]["id"] if a else "")')
+q=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/an.txt -X POST "$F/api/backend/alerts/$AID/qualify" -H "Content-Type: application/json" -d '{"status":"FALSE_POSITIVE"}')
+[ "$q" = "200" -o "$q" = "201" ] && ok "Qualification d'alerte (RG-12: guide l'ajustement des seuils)" || ko "Qualification ($q)"
+arun=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/adm.txt -X POST "$F/api/backend/campaigns/$CID/alerts/run")
+[ "$arun" = "403" ] && ok "RBAC: ADMIN ne lance pas l'évaluation (403)" || ko "RBAC évaluation admin ($arun)"
+arl=$(curl -s -b /tmp/adm.txt "$F/api/backend/admin/rules" | python3 -c 'import sys,json;print(any(r["key"]=="alerting.rules" for r in json.load(sys.stdin)))')
+[ "$arl" = "True" ] && ok "Seuils paramétrables via Admin (RuleConfig alerting.rules)" || ko "alerting.rules absent"
 
 echo "════════ 7. AUDIT (RG-13) ════════"
 auditcount=$(curl -s -b /tmp/sup.txt "$F/api/backend/audit?limit=50" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)))' 2>/dev/null)
@@ -92,9 +95,8 @@ ds=$(curl -s -b /tmp/an.txt "$F/api/backend/dashboard/summary")
 echo "$ds" | python3 -c 'import sys,json;d=json.load(sys.stdin);assert d["totals"]["campaigns"]>=1 and "volumeByCategory" in d' 2>/dev/null && ok "Dashboard summary (campagnes, volume par catégorie)" || ko "Dashboard"
 
 echo "════════ NETTOYAGE ════════"
-docker exec reconciliation-postgres psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name='E2E demo'; DELETE FROM \"Alert\";" >/dev/null 2>&1
-curl -s -X POST $AI/ai/retrain/merchant -H "Content-Type: application/json" -d '{"normal_samples":[]}' >/dev/null
-echo "  (campagne E2E + alertes purgées, modèle réinitialisé)"
+docker exec reconciliation-postgres psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name='E2E demo';" >/dev/null 2>&1
+echo "  (campagne E2E purgée — alertes supprimées en cascade)"
 
 echo ""
 echo "════════════════════════════════════════"

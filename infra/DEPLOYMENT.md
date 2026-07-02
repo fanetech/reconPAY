@@ -36,7 +36,7 @@ Tous les services sont exposés sur l'hôte (5432, 6379, 8000, 3001, 3000).
 docker compose -f docker-compose.yml -f docker-compose.prod.yml \
   --env-file .env up -d --build
 ```
-postgres / redis / ai-service ne sont **pas** exposés sur l'hôte (réseau interne
+postgres / redis ne sont **pas** exposés sur l'hôte (réseau interne
 seul). `NODE_ENV=production` (cookies `Secure`), `restart: always`.
 
 ## 3. Migrations & comptes
