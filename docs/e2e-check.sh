@@ -96,7 +96,7 @@ echo "$ds" | python3 -c 'import sys,json;d=json.load(sys.stdin);assert d["totals
 
 echo "════════ 9. MULTI-STRUCTURES (isolation) ════════"
 # Pré-nettoyage (rejouabilité du script)
-docker exec reconciliation-postgres psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"RuleConfig\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"AuditLog\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"User\" WHERE email='admin@e2e-org.test'; DELETE FROM \"Organization\" WHERE name='E2E Structure';" >/dev/null 2>&1
+docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"RuleConfig\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"AuditLog\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"User\" WHERE email='admin@e2e-org.test'; DELETE FROM \"Organization\" WHERE name='E2E Structure';" >/dev/null 2>&1
 REG=$(curl -s -c /tmp/e2eorg.txt -X POST $F/api/auth/register -H "Content-Type: application/json" -d '{"organizationName":"E2E Structure","fullName":"E2E Admin","email":"admin@e2e-org.test","password":"Password123!"}')
 role=$(echo "$REG" | python3 -c 'import sys,json;print(json.load(sys.stdin)["user"]["role"])' 2>/dev/null)
 [ "$role" = "ADMIN" ] && ok "Inscription structure → créateur ADMIN" || ko "Inscription structure ($role)"
@@ -106,7 +106,7 @@ ncamp=$(curl -s -b /tmp/e2eorg.txt "$F/api/backend/campaigns" | python3 -c 'impo
 [ "$ncamp" = "0" ] && ok "Nouvelle structure : 0 campagne visible (isolation)" || ko "Cloisonnement campagnes ($ncamp)"
 
 echo "════════ NETTOYAGE ════════"
-docker exec reconciliation-postgres psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name='E2E demo'; DELETE FROM \"RuleConfig\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"AuditLog\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"User\" WHERE email='admin@e2e-org.test'; DELETE FROM \"Organization\" WHERE name='E2E Structure';" >/dev/null 2>&1
+docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name='E2E demo'; DELETE FROM \"RuleConfig\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"AuditLog\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"User\" WHERE email='admin@e2e-org.test'; DELETE FROM \"Organization\" WHERE name='E2E Structure';" >/dev/null 2>&1
 echo "  (campagne E2E + structure E2E purgées)"
 
 echo ""

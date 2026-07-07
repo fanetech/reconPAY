@@ -1,29 +1,11 @@
-# docker-compose — orchestration des 4 services (postgres, redis, backend, frontend).
+# docker-compose — orchestration des 3 services (redis, backend, frontend).
+# PostgreSQL n'est PAS géré par ce compose : on utilise le conteneur Postgres
+# existant de la machine (ex. `postgres-container`), joint via
+# host.docker.internal — cf. DATABASE_URL dans .env.
 # Lancer depuis infra/ :  docker compose --env-file .env up --build
 # (copier d'abord .env.example en .env)
 
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: reconciliation-postgres
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./init-db:/docker-entrypoint-initdb.d:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - internal
-
   redis:
     image: redis:7-alpine
     container_name: reconciliation-redis
@@ -54,9 +36,10 @@ services:
       JWT_SECRET: ${JWT_SECRET}
     ports:
       - "${BACKEND_PORT:-3001}:3001"
+    # host.docker.internal → Postgres externe (hors compose)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
-      postgres:
-        condition: service_healthy
       redis:
         condition: service_healthy
     healthcheck:
@@ -92,7 +75,6 @@ services:
       - internal
 
 volumes:
-  postgres_data:
   redis_data:
 
 networks:

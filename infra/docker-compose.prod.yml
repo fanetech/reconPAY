@@ -1,15 +1,12 @@
 # docker-compose de PRODUCTION (déploiement on-premise — ENF-10/11).
 # Différences avec le compose de dev :
-#  - postgres / redis NON exposés sur l'hôte (réseau interne seul).
+#  - redis NON exposé sur l'hôte (réseau interne seul).
 #  - NODE_ENV=production (cookies Secure).
 #  - Seul le frontend (et le backend pour debug) est publié.
+# PostgreSQL reste externe au compose (serveur/conteneur de l'hôte).
 # Lancer : docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env up -d --build
 
 services:
-  postgres:
-    ports: !reset []
-    restart: always
-
   redis:
     ports: !reset []
     restart: always

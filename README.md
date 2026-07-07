@@ -19,7 +19,7 @@ règles de gestion, jalons, perspectives).
 |---|---|---|---|
 | Console back-office | [`frontend/`](./frontend) | Next.js (App Router) + TypeScript | 3000 |
 | API métier | [`backend/`](./backend) | NestJS + TypeScript + Prisma | 3001 |
-| Base de données | — | PostgreSQL 16 | 5432 |
+| Base de données | — (externe au compose : Postgres existant de la machine) | PostgreSQL 16 | 5432 |
 | Cache / temps réel | — | Redis 7 | 6379 |
 
 Types partagés back/front dans [`shared/`](./shared). Orchestration Docker dans
@@ -39,7 +39,7 @@ Prérequis : Docker + Docker Compose.
 cp infra/.env.example infra/.env
 #    (adapter les mots de passe avant tout déploiement réel)
 
-# 2. Lancer les 4 conteneurs
+# 2. Lancer les 3 conteneurs (PostgreSQL reste celui de la machine)
 cd infra
 docker compose --env-file .env up --build
 ```

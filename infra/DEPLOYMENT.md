@@ -15,13 +15,17 @@ cp .env.example .env
 ```
 
 Adapter **impérativement** dans `.env` avant la production :
-- `POSTGRES_PASSWORD` : mot de passe fort.
 - `JWT_SECRET` : secret aléatoire long (`openssl rand -hex 32`).
-- `DATABASE_URL` : doit refléter le mot de passe ci-dessus.
+- `DATABASE_URL` : URL du PostgreSQL **externe** (mot de passe fort).
 - `CORS_ORIGIN` / `BACKEND_INTERNAL_URL` : URLs réelles.
 
-> En cas de conflit de port (PostgreSQL local déjà sur 5432), ajuster
-> `POSTGRES_PORT` (le réseau interne Docker reste sur 5432).
+> **PostgreSQL n'est pas orchestré par le compose** : la plateforme utilise le
+> serveur/conteneur Postgres existant de la machine, joint depuis les
+> conteneurs via `host.docker.internal`. Créer une fois le rôle et la base :
+> ```sql
+> CREATE ROLE reconciliation LOGIN PASSWORD '<mot de passe fort>';
+> CREATE DATABASE reconciliation OWNER reconciliation;
+> ```
 
 ## 2. Démarrage
 
@@ -29,15 +33,16 @@ Adapter **impérativement** dans `.env` avant la production :
 ```bash
 docker compose --env-file .env up --build
 ```
-Tous les services sont exposés sur l'hôte (5432, 6379, 8000, 3001, 3000).
+Les services du compose sont exposés sur l'hôte (6379, 3001, 3000) ;
+PostgreSQL reste celui de la machine (5432).
 
 ### Production
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.prod.yml \
   --env-file .env up -d --build
 ```
-postgres / redis ne sont **pas** exposés sur l'hôte (réseau interne
-seul). `NODE_ENV=production` (cookies `Secure`), `restart: always`.
+redis n'est **pas** exposé sur l'hôte (réseau interne seul).
+`NODE_ENV=production` (cookies `Secure`), `restart: always`.
 
 ## 3. Migrations & comptes
 
@@ -73,5 +78,6 @@ curl http://localhost:3001/api/health        # backend
 
 ## Sauvegarde
 
-Les volumes `postgres_data` et `redis_data` portent l'état. Sauvegarder
-régulièrement `postgres_data` (ex. `pg_dump`).
+Le volume `redis_data` porte le cache ; l'état durable vit dans le
+PostgreSQL externe — le sauvegarder régulièrement (ex.
+`pg_dump -U reconciliation reconciliation`).
