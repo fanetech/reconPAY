@@ -26,6 +26,25 @@ import {
 } from './import/connectors';
 import { MatchingRules } from './rules/default-rules';
 
+/**
+ * Colonnes de clé manuelle pour un côté, uniquement en stratégie MANUAL
+ * (cf. RulesEditor : « Clés d'appariement manuel »). Sinon la clé reste basée
+ * sur `mapping.externalRef` (comportement NORMALIZATION inchangé).
+ */
+/** Au-delà, on ne conserve plus les lignes brutes dans `report` (taille JSON). */
+const MAX_RAWROWS_STORED = 20_000;
+
+function manualKeyColumnsFor(
+  rules: MatchingRules | null | undefined,
+  side: LedgerSide,
+): string[] | undefined {
+  if (!rules || rules.strategy !== 'MANUAL') return undefined;
+  const cols = side === LedgerSide.LEFT
+    ? rules.manualKeys?.left
+    : rules.manualKeys?.right;
+  return cols && cols.length > 0 ? cols : undefined;
+}
+
 @Injectable()
 export class ImportService {
   constructor(private readonly prisma: PrismaService) {}
@@ -118,7 +137,8 @@ export class ImportService {
 
     const rules = campaign.rules as unknown as MatchingRules;
     const stripPrefixes = rules?.stripPrefixes ?? [];
-    const { valid, errors } = normalizeRows(rows, mapping, stripPrefixes);
+    const keyColumns = manualKeyColumnsFor(rules, source.side);
+    const { valid, errors } = normalizeRows(rows, mapping, stripPrefixes, keyColumns);
 
     await this.prisma.dataSource.update({
       where: { id: source.id },
@@ -137,6 +157,10 @@ export class ImportService {
           mapping: mapping as unknown as Prisma.InputJsonValue,
           inserted: valid.length,
           errors: errors.slice(0, 50),
+          // Lignes brutes conservées pour permettre de corriger le mapping
+          // (remap) même si le mapping deviné n'a validé aucune ligne. Bornée
+          // pour éviter un JSON démesuré sur de très gros fichiers.
+          rawRows: rows.length <= MAX_RAWROWS_STORED ? rows : undefined,
         } as Prisma.InputJsonValue,
       },
     });
@@ -169,6 +193,111 @@ export class ImportService {
 
     return {
       batchId: batch.id,
+      headers,
+      mapping,
+      totalRows: rows.length,
+      staged: valid.length,
+      errorCount: errors.length,
+      errors: errors.slice(0, 50),
+    };
+  }
+
+  /**
+   * Ré-applique un mapping de colonnes différent sur un lot déjà en staging,
+   * sans réupload : on repart des `rawData` bruts conservés sur chaque ligne
+   * STAGED, on renormalise, puis on remplace les lignes du lot. Le lot doit
+   * être encore STAGED (pas déjà chargé définitivement).
+   */
+  async remap(campaignId: string, batchId: string, mapping: ColumnMapping) {
+    const campaign = await this.getCampaign(campaignId);
+    const batch = await this.prisma.importBatch.findFirst({
+      where: { id: batchId, campaignId },
+    });
+    if (!batch) throw new NotFoundException('Lot introuvable.');
+    if (batch.status === ImportStatus.COMMITTED) {
+      throw new BadRequestException(
+        'Lot déjà chargé : impossible de modifier le mapping.',
+      );
+    }
+    const source = await this.prisma.dataSource.findFirst({
+      where: { id: batch.sourceId, campaignId },
+    });
+    if (!source) throw new NotFoundException('Source introuvable.');
+
+    const report = (batch.report ?? {}) as {
+      headers?: string[];
+      rawRows?: RawRow[];
+    };
+    const headers = report.headers ?? [];
+
+    // Repart des lignes brutes conservées à l'upload (couvre le cas où le
+    // mapping initial n'avait validé AUCUNE ligne, donc rien en LedgerEntry).
+    // Fallback sur les rawData des lignes STAGED pour les très gros fichiers
+    // (rawRows non conservées au-delà de MAX_RAWROWS_STORED).
+    let rows: RawRow[];
+    if (report.rawRows) {
+      rows = report.rawRows;
+    } else {
+      const staged = await this.prisma.ledgerEntry.findMany({
+        where: { importBatchId: batchId, status: LedgerStatus.STAGED },
+        select: { rawData: true },
+      });
+      rows = staged.map((e) => e.rawData as RawRow);
+    }
+
+    const rules = campaign.rules as unknown as MatchingRules;
+    const stripPrefixes = rules?.stripPrefixes ?? [];
+    const keyColumns = manualKeyColumnsFor(rules, source.side);
+    const { valid, errors } = normalizeRows(rows, mapping, stripPrefixes, keyColumns);
+
+    await this.prisma.$transaction([
+      this.prisma.ledgerEntry.deleteMany({
+        where: { importBatchId: batchId, status: LedgerStatus.STAGED },
+      }),
+      this.prisma.dataSource.update({
+        where: { id: source.id },
+        data: { columnMapping: mapping as Prisma.InputJsonValue },
+      }),
+      this.prisma.importBatch.update({
+        where: { id: batchId },
+        data: {
+          rowCount: rows.length,
+          errorCount: errors.length,
+          report: {
+            headers,
+            mapping: mapping as unknown as Prisma.InputJsonValue,
+            inserted: valid.length,
+            errors: errors.slice(0, 50),
+            rawRows: rows.length <= MAX_RAWROWS_STORED ? rows : undefined,
+          } as Prisma.InputJsonValue,
+        },
+      }),
+      ...(valid.length > 0
+        ? [
+            this.prisma.ledgerEntry.createMany({
+              data: valid.map((e) => ({
+                campaignId: campaign.id,
+                sourceId: source.id,
+                importBatchId: batchId,
+                side: source.side,
+                externalRef: e.externalRef,
+                matchingKey: e.matchingKey,
+                amount: e.amount,
+                currency: e.currency,
+                valueDate: e.valueDate,
+                category: e.category,
+                counterparty: e.counterparty,
+                label: e.label,
+                status: LedgerStatus.STAGED,
+                rawData: e.rawData as Prisma.InputJsonValue,
+              })),
+            }),
+          ]
+        : []),
+    ]);
+
+    return {
+      batchId,
       headers,
       mapping,
       totalRows: rows.length,

@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   UploadedFile,
@@ -69,6 +70,23 @@ export class ImportController {
     @Param('sourceId') sourceId: string,
   ) {
     return this.service.importFromConnector(campaignId, sourceId);
+  }
+
+  // Corrige le mapping colonne→champ d'un lot déjà en staging, sans réupload
+  // (renormalise à partir des rawData conservés). Aide au diagnostic du
+  // mauvais matching quand l'heuristique automatique s'est trompée de champ.
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('CAMPAIGN_REMAP_BATCH', 'ImportBatch')
+  @Patch('batches/:batchId/mapping')
+  remap(
+    @Param('campaignId') campaignId: string,
+    @Param('batchId') batchId: string,
+    @Body('mapping') mapping: ColumnMapping,
+  ) {
+    if (!mapping || typeof mapping !== 'object') {
+      throw new BadRequestException('mapping requis.');
+    }
+    return this.service.remap(campaignId, batchId, mapping);
   }
 
   @Get('batches/:batchId/preview')

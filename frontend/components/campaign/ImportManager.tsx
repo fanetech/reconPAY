@@ -9,6 +9,7 @@ import {
   Loader2,
   CheckCircle2,
   AlertCircle,
+  Wand2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -46,13 +47,35 @@ interface Source {
   label: string;
 }
 
+interface ColumnMapping {
+  externalRef?: string;
+  amount?: string;
+  currency?: string;
+  valueDate?: string;
+  category?: string;
+  counterparty?: string;
+  label?: string;
+}
+
 interface UploadResult {
   batchId: string;
   staged: number;
   totalRows: number;
   errorCount: number;
   errors: Array<{ line: number; reason: string }>;
+  headers?: string[];
+  mapping?: ColumnMapping;
 }
+
+const MAPPING_FIELDS: Array<{ key: keyof ColumnMapping; label: string; required?: boolean }> = [
+  { key: 'externalRef', label: 'Référence (clé de rapprochement)', required: true },
+  { key: 'amount', label: 'Montant', required: true },
+  { key: 'valueDate', label: 'Date de valeur', required: true },
+  { key: 'currency', label: 'Devise' },
+  { key: 'category', label: 'Canal / catégorie' },
+  { key: 'counterparty', label: 'Contrepartie' },
+  { key: 'label', label: 'Statut / libellé' },
+];
 
 interface Entry {
   id: string;
@@ -256,6 +279,17 @@ function SourceCard({
   const [preview, setPreview] = useState<Entry[]>([]);
   const [committed, setCommitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mapping, setMapping] = useState<ColumnMapping>({});
+  const [remapBusy, setRemapBusy] = useState(false);
+  const [remapMsg, setRemapMsg] = useState<string | null>(null);
+
+  async function loadPreview(batchId: string) {
+    const pv = await fetch(
+      `/api/backend/campaigns/${campaignId}/batches/${batchId}/preview?limit=20`,
+      { cache: 'no-store' },
+    );
+    if (pv.ok) setPreview((await pv.json()).entries);
+  }
 
   async function upload() {
     if (!file) return;
@@ -274,12 +308,8 @@ function SourceCard({
       const data = await res.json();
       if (!res.ok) throw new Error(data.message ?? 'Échec');
       setResult(data);
-      // charge l'aperçu
-      const pv = await fetch(
-        `/api/backend/campaigns/${campaignId}/batches/${data.batchId}/preview?limit=20`,
-        { cache: 'no-store' },
-      );
-      if (pv.ok) setPreview((await pv.json()).entries);
+      setMapping(data.mapping ?? {});
+      await loadPreview(data.batchId);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur');
     } finally {
@@ -301,15 +331,38 @@ function SourceCard({
       const data = await res.json();
       if (!res.ok) throw new Error(data.message ?? 'Échec');
       setResult(data);
-      const pv = await fetch(
-        `/api/backend/campaigns/${campaignId}/batches/${data.batchId}/preview?limit=20`,
-        { cache: 'no-store' },
-      );
-      if (pv.ok) setPreview((await pv.json()).entries);
+      setMapping(data.mapping ?? {});
+      await loadPreview(data.batchId);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur');
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** Corrige le mapping de colonnes sans réupload (renormalise depuis rawData). */
+  async function applyMapping() {
+    if (!result) return;
+    setRemapBusy(true);
+    setRemapMsg(null);
+    try {
+      const res = await fetch(
+        `/api/backend/campaigns/${campaignId}/batches/${result.batchId}/mapping`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mapping }),
+        },
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message ?? 'Échec');
+      setResult((r) => (r ? { ...r, ...data } : data));
+      await loadPreview(result.batchId);
+      setRemapMsg('Mapping appliqué.');
+    } catch (e) {
+      setRemapMsg(e instanceof Error ? e.message : 'Erreur');
+    } finally {
+      setRemapBusy(false);
     }
   }
 
@@ -389,6 +442,70 @@ function SourceCard({
               )}
               <Badge variant="muted">{result.totalRows} lignes lues</Badge>
             </div>
+
+            {!committed && result.headers && result.headers.length > 0 && (
+              <div className="space-y-2 rounded-md border p-3">
+                <div className="flex items-center gap-1.5 text-sm font-medium">
+                  <Wand2 className="h-3.5 w-3.5" /> Mapping des colonnes
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Le champ « Référence » sert de clé de rapprochement par
+                  défaut. Corrigez si la colonne devinée automatiquement n’est
+                  pas la bonne (ex. l’identifiant partagé avec l’autre côté),
+                  puis appliquez sans recharger le fichier.
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {MAPPING_FIELDS.map((f) => (
+                    <div key={f.key} className="space-y-1">
+                      <Label className="text-xs text-muted-foreground">
+                        {f.label}
+                        {f.required && ' *'}
+                      </Label>
+                      <Select
+                        value={mapping[f.key] ?? '__none__'}
+                        onValueChange={(v) =>
+                          setMapping((m) => ({
+                            ...m,
+                            [f.key]: v === '__none__' ? undefined : v,
+                          }))
+                        }
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="—" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">—</SelectItem>
+                          {result.headers!.map((h) => (
+                            <SelectItem key={h} value={h}>
+                              {h}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={applyMapping}
+                    disabled={remapBusy}
+                  >
+                    {remapBusy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Wand2 className="h-3.5 w-3.5" />
+                    )}
+                    Appliquer le mapping
+                  </Button>
+                  {remapMsg && (
+                    <span className="text-xs text-muted-foreground">{remapMsg}</span>
+                  )}
+                </div>
+              </div>
+            )}
 
             {preview.length > 0 && (
               <div className="rounded-lg border">

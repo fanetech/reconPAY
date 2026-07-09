@@ -90,11 +90,20 @@ export function guessMapping(headers: string[]): ColumnMapping {
   };
 }
 
-/** Normalise une ligne brute vers le canevas via le mapping de colonnes. */
+/**
+ * Normalise une ligne brute vers le canevas via le mapping de colonnes.
+ * `keyColumns` : si fourni (stratégie MANUAL, `manualKeys.left`/`right`),
+ * remplace `mapping.externalRef` comme SOURCE de la clé de rapprochement —
+ * utile quand la colonne qui identifie la contrepartie (ex. `transfer_id`)
+ * diffère de la référence affichée. Plusieurs colonnes sont concaténées
+ * (clé composite). `externalRef` reste toujours affiché tel quel ; seule la
+ * `matchingKey` calculée en dépend.
+ */
 export function normalizeRows(
   rows: RawRow[],
   mapping: ColumnMapping,
   stripPrefixes: string[] = [],
+  keyColumns?: string[],
 ): NormalizationOutcome {
   const valid: NormalizedEntry[] = [];
   const errors: Array<{ line: number; reason: string }> = [];
@@ -122,8 +131,16 @@ export function normalizeRows(
       return;
     }
 
+    // Source de la clé : colonne(s) dédiée(s) (manualKeys) si fournie(s),
+    // sinon externalRef. Colonnes manquantes/vides ignorées silencieusement.
+    const fromKeyColumns = (keyColumns ?? [])
+      .map((c) => get(row, c))
+      .filter((v): v is string => Boolean(v))
+      .join('');
+    const keySource = fromKeyColumns || ref;
+
     // Clé de rapprochement normalisée : ref nettoyée (préfixes retirés, maj).
-    let key = ref.trim().toUpperCase();
+    let key = keySource.trim().toUpperCase();
     for (const p of stripPrefixes) {
       const pu = p.toUpperCase();
       if (key.startsWith(pu)) key = key.slice(pu.length);
