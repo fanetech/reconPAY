@@ -17,12 +17,12 @@ import {
 
 /** Forme des règles éditées (sous-ensemble typé + reste libre en JSON). */
 interface Rules {
-  strategy?: 'NORMALIZATION' | 'MANUAL';
+  matchingKeys?: { left?: string[]; right?: string[] };
+  /** @deprecated ancien nom de `matchingKeys` (lu en secours). */
+  manualKeys?: { left?: string[]; right?: string[] };
   assist?: boolean;
   /** @deprecated ancien nom de `assist` (lu en secours). */
   aiAssist?: boolean;
-  manualKeys?: { left?: string[]; right?: string[] };
-  matchKeyFields?: string[];
   stripPrefixes?: string[];
   caseInsensitive?: boolean;
   amountTolerance?: { mode?: 'EXACT' | 'FIXED' | 'PERCENT'; value?: number };
@@ -202,8 +202,7 @@ function FormMode({
   data: Rules;
   patch: (next: Partial<Rules>) => void;
 }) {
-  const strategy = data.strategy ?? 'NORMALIZATION';
-  const manualKeys = data.manualKeys ?? {};
+  const matchingKeys = data.matchingKeys ?? data.manualKeys ?? {};
   const amountTol = data.amountTolerance ?? { mode: 'EXACT', value: 0 };
   const dateWindow = data.dateWindow ?? { days: 2, businessDays: true };
 
@@ -213,86 +212,41 @@ function FormMode({
 
   return (
     <div className="space-y-6">
-      {/* Stratégie (choix exclusif) */}
-      <section className="space-y-3">
-        <h4 className="text-sm font-semibold">Stratégie de rapprochement</h4>
-        <p className="text-xs text-muted-foreground">
-          Une seule stratégie à la fois. Les suggestions par similarité
-          proposent, au besoin, des appariements sur le résidu de la stratégie
-          choisie (l’humain valide — RG-10).
-        </p>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <Radio
-            label="Normalisation"
-            hint="Rapprochement déterministe par clé normalisée (montant/date)."
-            checked={strategy === 'NORMALIZATION'}
-            onSelect={() => patch({ strategy: 'NORMALIZATION' })}
-          />
-          <Radio
-            label="Appariement manuel"
-            hint="Apparier à la main, clés définies par côté."
-            checked={strategy === 'MANUAL'}
-            onSelect={() => patch({ strategy: 'MANUAL' })}
-          />
-        </div>
-        <Toggle
-          label="Suggestions par similarité"
-          hint={
-            strategy === 'MANUAL'
-              ? 'Pré-suggère des paires à confirmer.'
-              : 'Suggère des appariements sur les écarts restants.'
-          }
-          checked={(data.assist ?? data.aiAssist) !== false}
-          onChange={(v) => patch({ assist: v })}
-        />
-      </section>
-
-      {/* Clés manuelles (stratégie MANUAL) */}
-      {strategy === 'MANUAL' && (
-        <section className="space-y-3 rounded-md border bg-muted/30 p-3">
-          <h4 className="text-sm font-semibold">Clés d’appariement manuel</h4>
-          <p className="text-xs text-muted-foreground">
-            Champs servant de clé pour chaque côté (lorsque les noms diffèrent
-            entre la gauche et la droite). Séparés par des virgules.
-          </p>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Côté gauche">
-              <Input
-                value={csv(manualKeys.left)}
-                placeholder="externalRef"
-                onChange={(e) =>
-                  patch({
-                    manualKeys: { ...manualKeys, left: parseCsv(e.target.value) },
-                  })
-                }
-              />
-            </Field>
-            <Field label="Côté droit">
-              <Input
-                value={csv(manualKeys.right)}
-                placeholder="externalRef"
-                onChange={(e) =>
-                  patch({
-                    manualKeys: { ...manualKeys, right: parseCsv(e.target.value) },
-                  })
-                }
-              />
-            </Field>
-          </div>
-        </section>
-      )}
-
-      {/* Clé & normalisation */}
+      {/* Clé de rapprochement (par côté) */}
       <section className="space-y-3">
         <h4 className="text-sm font-semibold">Clé de rapprochement</h4>
+        <p className="text-xs text-muted-foreground">
+          Champ(s) source servant à rapprocher une ligne de gauche à une ligne
+          de droite (séparés par virgule si plusieurs, ex. si les deux fichiers
+          n’ont pas la même colonne de référence). Utilisée aussi comme
+          référence par défaut, modifiable, dans le mapping de colonnes à
+          l’import.
+        </p>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Champs de clé (séparés par virgule)">
+          <Field label="Côté gauche">
             <Input
-              value={csv(data.matchKeyFields)}
+              value={csv(matchingKeys.left)}
               placeholder="externalRef"
-              onChange={(e) => patch({ matchKeyFields: parseCsv(e.target.value) })}
+              onChange={(e) =>
+                patch({
+                  matchingKeys: { ...matchingKeys, left: parseCsv(e.target.value) },
+                })
+              }
             />
           </Field>
+          <Field label="Côté droit">
+            <Input
+              value={csv(matchingKeys.right)}
+              placeholder="externalRef"
+              onChange={(e) =>
+                patch({
+                  matchingKeys: { ...matchingKeys, right: parseCsv(e.target.value) },
+                })
+              }
+            />
+          </Field>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Préfixes à retirer (séparés par virgule)">
             <Input
               value={csv(data.stripPrefixes)}
@@ -300,12 +254,20 @@ function FormMode({
               onChange={(e) => patch({ stripPrefixes: parseCsv(e.target.value) })}
             />
           </Field>
+          <div className="flex items-end">
+            <Toggle
+              label="Insensible à la casse"
+              hint="ABC = abc dans la clé."
+              checked={data.caseInsensitive !== false}
+              onChange={(v) => patch({ caseInsensitive: v })}
+            />
+          </div>
         </div>
         <Toggle
-          label="Insensible à la casse"
-          hint="ABC = abc dans la clé."
-          checked={data.caseInsensitive !== false}
-          onChange={(v) => patch({ caseInsensitive: v })}
+          label="Suggestions par similarité"
+          hint="Propose, au besoin, des appariements scorés sur les lignes non rapprochées (l’humain confirme — RG-10)."
+          checked={(data.assist ?? data.aiAssist) !== false}
+          onChange={(v) => patch({ assist: v })}
         />
       </section>
 
@@ -447,43 +409,6 @@ function Field({
   );
 }
 
-/** Bouton radio (choix exclusif), sans dépendance externe. */
-function Radio({
-  label,
-  hint,
-  checked,
-  onSelect,
-}: {
-  label: string;
-  hint?: string;
-  checked: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={checked}
-      onClick={onSelect}
-      className={`flex w-full items-start gap-3 rounded-md border p-3 text-left transition-colors ${
-        checked ? 'border-primary bg-primary/5' : 'hover:bg-muted/50'
-      }`}
-    >
-      <span
-        className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
-          checked ? 'border-primary' : 'border-muted-foreground/40'
-        }`}
-      >
-        {checked && <span className="h-2 w-2 rounded-full bg-primary" />}
-      </span>
-      <span className="space-y-0.5">
-        <span className="block text-sm font-medium">{label}</span>
-        {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
-      </span>
-    </button>
-  );
-}
-
 /** Interrupteur (toggle) accessible, sans dépendance externe. */
 function Toggle({
   label,
@@ -527,24 +452,14 @@ function Toggle({
 function RulesHelp() {
   const items: Array<{ key: string; label: string; desc: string }> = [
     {
-      key: 'strategy',
-      label: 'Stratégie',
-      desc: 'Choix exclusif : NORMALIZATION (rapprochement déterministe) ou MANUAL (appariement à la main).',
+      key: 'matchingKeys',
+      label: 'Clé de rapprochement',
+      desc: 'Champ(s) de clé par côté (gauche/droite) — pré-remplit aussi la référence proposée à l’import. Utile quand les noms de colonnes diffèrent entre les deux fichiers.',
     },
     {
       key: 'assist',
       label: 'Suggestions par similarité',
-      desc: 'Suggestions d’appariements (références proches + montants voisins) au besoin sur le résidu de la stratégie active. L’humain valide (RG-10).',
-    },
-    {
-      key: 'manualKeys',
-      label: 'Clés manuelles',
-      desc: 'Champs de clé par côté (gauche/droite) pour l’appariement manuel quand les noms diffèrent.',
-    },
-    {
-      key: 'matchKeyFields',
-      label: 'Clé de rapprochement',
-      desc: "Champ(s) servant à associer une ligne de gauche à une ligne de droite (ex. la référence).",
+      desc: 'Suggestions d’appariements (références proches + montants voisins) au besoin sur les lignes non rapprochées. L’humain valide (RG-10).',
     },
     {
       key: 'stripPrefixes',

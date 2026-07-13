@@ -92,11 +92,11 @@ export function guessMapping(headers: string[]): ColumnMapping {
 
 /**
  * Normalise une ligne brute vers le canevas via le mapping de colonnes.
- * `keyColumns` : si fourni (stratégie MANUAL, `manualKeys.left`/`right`),
- * remplace `mapping.externalRef` comme SOURCE de la clé de rapprochement —
- * utile quand la colonne qui identifie la contrepartie (ex. `transfer_id`)
- * diffère de la référence affichée. Plusieurs colonnes sont concaténées
- * (clé composite). `externalRef` reste toujours affiché tel quel ; seule la
+ * `keyColumns` : si fourni (règles → `matchingKeys.left`/`right`), remplace
+ * `mapping.externalRef` comme SOURCE de la clé de rapprochement — utile
+ * quand la colonne qui identifie la contrepartie (ex. `transfer_id`) diffère
+ * de la référence affichée. Plusieurs colonnes sont concaténées (clé
+ * composite). `externalRef` reste toujours affiché tel quel ; seule la
  * `matchingKey` calculée en dépend.
  */
 export function normalizeRows(
@@ -131,7 +131,7 @@ export function normalizeRows(
       return;
     }
 
-    // Source de la clé : colonne(s) dédiée(s) (manualKeys) si fournie(s),
+    // Source de la clé : colonne(s) dédiée(s) (matchingKeys) si fournie(s),
     // sinon externalRef. Colonnes manquantes/vides ignorées silencieusement.
     const fromKeyColumns = (keyColumns ?? [])
       .map((c) => get(row, c))

@@ -28,9 +28,9 @@ adm_create=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/adm.txt -X POST "$F/
 echo "════════ 2. CAMPAGNE + RÈGLES ════════"
 CID=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns" -H "Content-Type: application/json" -d '{"name":"E2E demo","type":"TRANSACTION_SETTLEMENT","category":"TPE"}' | jq_get id)
 [ -n "$CID" ] && ok "Création campagne ($CID)" || ko "Création campagne"
-rules=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID" | python3 -c 'import sys,json;r=json.load(sys.stdin)["rules"];print(r["stripPrefixes"], r.get("strategy"), r.get("assist"))')
-[ "$rules" = "['STL-'] NORMALIZATION True" ] && ok "Règles par défaut (stripPrefixes STL-, stratégie NORMALIZATION, assist)" || ko "Règles défaut ($rules)"
-pr=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/an.txt -X PATCH "$F/api/backend/campaigns/$CID/rules" -H "Content-Type: application/json" -d '{"rules":{"strategy":"NORMALIZATION","assist":true,"manualKeys":{"left":["externalRef"],"right":["externalRef"]},"matchKeyFields":["externalRef"],"stripPrefixes":["STL-"],"caseInsensitive":true,"amountTolerance":{"mode":"EXACT","value":0},"considerFees":true,"dateWindow":{"days":2,"businessDays":true},"cardinality":"ONE_TO_ONE","uniqueMatch":true,"detectDuplicates":true}}')
+rules=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID" | python3 -c 'import sys,json;r=json.load(sys.stdin)["rules"];print(r["stripPrefixes"], r.get("assist"))')
+[ "$rules" = "['STL-'] True" ] && ok "Règles par défaut (stripPrefixes STL-, assist)" || ko "Règles défaut ($rules)"
+pr=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/an.txt -X PATCH "$F/api/backend/campaigns/$CID/rules" -H "Content-Type: application/json" -d '{"rules":{"assist":true,"matchingKeys":{"left":["externalRef"],"right":["externalRef"]},"matchKeyFields":["externalRef"],"stripPrefixes":["STL-"],"caseInsensitive":true,"amountTolerance":{"mode":"EXACT","value":0},"considerFees":true,"dateWindow":{"days":2,"businessDays":true},"cardinality":"ONE_TO_ONE","uniqueMatch":true,"detectDuplicates":true}}')
 [ "$pr" = "200" ] && ok "Édition des règles (200)" || ko "Édition règles ($pr)"
 
 echo "════════ 3. IMPORT CSV → STAGING → COMMIT ════════"

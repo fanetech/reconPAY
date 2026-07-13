@@ -93,10 +93,7 @@ export default async function CampaignDetailPage({
                 <ValidationExport campaignId={c.id} />
               )}
               {/* Rapprochement automatique (run, stats, écarts détaillés + export). */}
-              <MatchManager
-                campaignId={c.id}
-                strategy={(c.rules as { strategy?: string })?.strategy ?? 'NORMALIZATION'}
-              />
+              <MatchManager campaignId={c.id} />
               {/* Appariement manuel + suggestions par similarité sur les lignes non résolues. */}
               <ManualMatch campaignId={c.id} />
             </div>

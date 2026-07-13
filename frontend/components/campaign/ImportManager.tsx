@@ -449,9 +449,10 @@ function SourceCard({
                   <Wand2 className="h-3.5 w-3.5" /> Mapping des colonnes
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Le champ « Référence » sert de clé de rapprochement par
-                  défaut. Corrigez si la colonne devinée automatiquement n’est
-                  pas la bonne (ex. l’identifiant partagé avec l’autre côté),
+                  Le champ « Référence » sert de clé de rapprochement. Il est
+                  pré-rempli avec la clé déclarée dans l’onglet Règles
+                  (Clé de rapprochement) si elle correspond à une colonne du
+                  fichier, sinon deviné automatiquement. Corrigez si besoin,
                   puis appliquez sans recharger le fichier.
                 </p>
                 <div className="grid gap-2 sm:grid-cols-2">

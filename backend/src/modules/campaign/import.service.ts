@@ -26,23 +26,41 @@ import {
 } from './import/connectors';
 import { MatchingRules } from './rules/default-rules';
 
-/**
- * Colonnes de clé manuelle pour un côté, uniquement en stratégie MANUAL
- * (cf. RulesEditor : « Clés d'appariement manuel »). Sinon la clé reste basée
- * sur `mapping.externalRef` (comportement NORMALIZATION inchangé).
- */
 /** Au-delà, on ne conserve plus les lignes brutes dans `report` (taille JSON). */
 const MAX_RAWROWS_STORED = 20_000;
 
-function manualKeyColumnsFor(
+/**
+ * Colonnes de clé de rapprochement déclarées dans les Règles pour un côté
+ * (cf. RulesEditor : « Clé de rapprochement »). Lit `matchingKeys`, avec
+ * repli sur l'ancien nom `manualKeys` pour les campagnes existantes.
+ */
+function matchingKeyColumnsFor(
   rules: MatchingRules | null | undefined,
   side: LedgerSide,
 ): string[] | undefined {
-  if (!rules || rules.strategy !== 'MANUAL') return undefined;
-  const cols = side === LedgerSide.LEFT
-    ? rules.manualKeys?.left
-    : rules.manualKeys?.right;
+  if (!rules) return undefined;
+  const store = rules.matchingKeys ?? rules.manualKeys;
+  const cols = side === LedgerSide.LEFT ? store?.left : store?.right;
   return cols && cols.length > 0 ? cols : undefined;
+}
+
+/**
+ * Mapping de colonnes proposé par défaut à l'upload : si les Règles déclarent
+ * une clé de rapprochement pour ce côté et que la colonne existe dans le
+ * fichier, elle prime sur "Référence" — y compris sur l'heuristique
+ * `guessMapping`, qui peut deviner une mauvaise colonne (ex. `reference_number`
+ * au lieu de `transfer_id`, la vraie clé partagée). Reste modifiable ensuite
+ * par l'utilisateur dans le formulaire de mapping.
+ */
+function withDefaultKeyMapping(
+  mapping: ColumnMapping,
+  headers: string[],
+  keyColumns: string[] | undefined,
+): ColumnMapping {
+  if (!keyColumns || keyColumns.length === 0) return mapping;
+  const lowerHeaders = new Set(headers.map((h) => h.toLowerCase()));
+  const firstKeyCol = keyColumns.find((c) => lowerHeaders.has(c.toLowerCase()));
+  return firstKeyCol ? { ...mapping, externalRef: firstKeyCol } : mapping;
 }
 
 @Injectable()
@@ -127,17 +145,24 @@ export class ImportService {
     rows: RawRow[],
     overrideMapping?: ColumnMapping,
   ) {
+    const rules = campaign.rules as unknown as MatchingRules;
+    const keyColumns = matchingKeyColumnsFor(rules, source.side);
+
     const stored = source.columnMapping as ColumnMapping | null;
-    const mapping: ColumnMapping =
+    const explicitMapping =
       overrideMapping && Object.keys(overrideMapping).length > 0
         ? overrideMapping
         : stored && Object.keys(stored).length > 0
           ? stored
-          : guessMapping(headers);
+          : undefined;
+    // La clé déclarée en Règles prime sur l'heuristique automatique
+    // (guessMapping peut deviner une mauvaise colonne), mais jamais sur un
+    // mapping déjà choisi explicitement par l'utilisateur (stocké ou fourni).
+    const mapping =
+      explicitMapping ??
+      withDefaultKeyMapping(guessMapping(headers), headers, keyColumns);
 
-    const rules = campaign.rules as unknown as MatchingRules;
     const stripPrefixes = rules?.stripPrefixes ?? [];
-    const keyColumns = manualKeyColumnsFor(rules, source.side);
     const { valid, errors } = normalizeRows(rows, mapping, stripPrefixes, keyColumns);
 
     await this.prisma.dataSource.update({
@@ -247,7 +272,7 @@ export class ImportService {
 
     const rules = campaign.rules as unknown as MatchingRules;
     const stripPrefixes = rules?.stripPrefixes ?? [];
-    const keyColumns = manualKeyColumnsFor(rules, source.side);
+    const keyColumns = matchingKeyColumnsFor(rules, source.side);
     const { valid, errors } = normalizeRows(rows, mapping, stripPrefixes, keyColumns);
 
     await this.prisma.$transaction([

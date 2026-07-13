@@ -6,21 +6,23 @@ import { CampaignType } from '@prisma/client';
  * par le moteur de rapprochement et de suggestions.
  */
 export interface MatchingRules {
-  // ---- Stratégie de rapprochement (choix exclusif) ----
-  // NORMALIZATION : rapprochement déterministe par clé normalisée.
-  // MANUAL : appariement à la main (clés définies par côté).
-  strategy: 'NORMALIZATION' | 'MANUAL';
-  // Aide au besoin : suggestions d'appariements par similarité (références +
-  // montants) sur le RÉSIDU de la stratégie active (écarts restants en
-  // NORMALIZATION, paires à confirmer en MANUAL). L'humain valide (RG-10).
-  assist: boolean;
-  /** @deprecated ancien nom de `assist` (conservé en lecture). */
-  aiAssist?: boolean;
-  // Clés d'appariement manuel par côté (stratégie MANUAL).
-  manualKeys: {
+  // ---- Clé de rapprochement (par côté) ----
+  // Colonne(s) source, par côté, servant à calculer la matchingKey à
+  // l'import. Si déclarée pour un côté, elle est utilisée : 1) comme clé de
+  // rapprochement, 2) comme valeur par défaut du mapping "Référence" proposé
+  // à l'upload d'une source de ce côté (modifiable ensuite). Sinon, la clé
+  // reste basée sur le mapping "Référence" choisi manuellement.
+  matchingKeys: {
     left: string[];
     right: string[];
   };
+  /** @deprecated ancien nom de `matchingKeys` (lu en secours). */
+  manualKeys?: { left: string[]; right: string[] };
+  // Aide au besoin : suggestions d'appariements par similarité (références +
+  // montants) sur le résidu non rapproché. L'humain valide (RG-10).
+  assist: boolean;
+  /** @deprecated ancien nom de `assist` (conservé en lecture). */
+  aiAssist?: boolean;
 
   // ---- Communes à tous les rapprochements ----
   matchKeyFields: string[]; // champs servant de clé de rapprochement
@@ -51,9 +53,8 @@ export interface MatchingRules {
 }
 
 const COMMON: MatchingRules = {
-  strategy: 'NORMALIZATION',
+  matchingKeys: { left: [], right: [] },
   assist: true,
-  manualKeys: { left: ['externalRef'], right: ['externalRef'] },
   matchKeyFields: ['externalRef'],
   stripPrefixes: [],
   caseInsensitive: true,

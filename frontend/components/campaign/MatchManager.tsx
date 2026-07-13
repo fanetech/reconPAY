@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { Play, Loader2, Download, Info } from 'lucide-react';
+import { Play, Loader2, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -56,13 +56,7 @@ interface Run {
 
 const ALL = '__all__';
 
-export function MatchManager({
-  campaignId,
-  strategy = 'NORMALIZATION',
-}: {
-  campaignId: string;
-  strategy?: string;
-}) {
+export function MatchManager({ campaignId }: { campaignId: string }) {
   const router = useRouter();
   const [stats, setStats] = useState<Stats | null>(null);
   const [discrepancies, setDiscrepancies] = useState<Discrepancy[]>([]);
@@ -113,26 +107,8 @@ export function MatchManager({
   const denom = (stats?.matched ?? 0) + (stats?.discrepancy ?? 0);
   const rate = denom > 0 ? formatPercent((stats?.matched ?? 0) / denom) : '—';
 
-  const isManual = strategy === 'MANUAL';
-
   return (
     <div className="space-y-6">
-      {isManual && (
-        <div className="flex items-start gap-3 rounded-lg border border-warning/40 bg-warning/10 p-4 text-sm">
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-          <div>
-            <p className="font-medium">Stratégie « Appariement manuel » active</p>
-            <p className="text-muted-foreground">
-              « Lancer le rapprochement » ne calcule aucun appariement
-              automatique dans ce mode (par conception). Utilisez les
-              suggestions par similarité ou l’appariement manuel ci-dessous
-              pour traiter les lignes. Pour un rapprochement automatique par
-              clé, passez la stratégie sur « Normalisation » dans l’onglet
-              Règles.
-            </p>
-          </div>
-        </div>
-      )}
       <Card>
         <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5">
           <div className="flex items-center gap-3">
