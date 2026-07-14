@@ -89,6 +89,42 @@ export class ImportService {
   }
 
   /**
+   * Historique des chargements d'une source : tous les lots (STAGED ou
+   * COMMITTED), du plus récent au plus ancien. Rien n'est jamais supprimé —
+   * permet de voir ce qui a déjà été chargé (date, statut, volumes, erreurs).
+   */
+  async listBatches(campaignId: string, sourceId: string) {
+    const source = await this.prisma.dataSource.findFirst({
+      where: { id: sourceId, campaignId },
+    });
+    if (!source) throw new NotFoundException('Source introuvable.');
+    const batches = await this.prisma.importBatch.findMany({
+      where: { sourceId, campaignId },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        status: true,
+        rowCount: true,
+        errorCount: true,
+        createdAt: true,
+        report: true,
+      },
+    });
+    // N'expose pas rawRows (volumineux, usage interne au remap).
+    return batches.map((b) => {
+      const report = (b.report ?? {}) as { mapping?: unknown; inserted?: number };
+      return {
+        id: b.id,
+        status: b.status,
+        rowCount: b.rowCount,
+        errorCount: b.errorCount,
+        inserted: report.inserted ?? b.rowCount - b.errorCount,
+        createdAt: b.createdAt,
+      };
+    });
+  }
+
+  /**
    * Upload d'un fichier vers une source : parse + normalise vers le canevas en
    * STAGING (ImportBatch + LedgerEntry STAGED). Ne charge pas définitivement.
    */

@@ -67,7 +67,6 @@ export default async function CampaignDetailPage({
         <Tabs defaultValue="rules">
           <TabsList>
             <TabsTrigger value="sources">Sources</TabsTrigger>
-            <TabsTrigger value="import">Import</TabsTrigger>
             <TabsTrigger value="match">Rapprochement</TabsTrigger>
             <TabsTrigger value="indicators">Pilotage</TabsTrigger>
             <TabsTrigger value="alerts">
@@ -82,9 +81,6 @@ export default async function CampaignDetailPage({
           </TabsList>
 
           <TabsContent value="sources">
-            <ImportManager campaignId={c.id} />
-          </TabsContent>
-          <TabsContent value="import">
             <ImportManager campaignId={c.id} />
           </TabsContent>
           <TabsContent value="match">

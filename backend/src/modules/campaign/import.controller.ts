@@ -29,6 +29,15 @@ export class ImportController {
     return this.service.listSources(campaignId);
   }
 
+  /** Historique des chargements (lots) d'une source, du plus récent au plus ancien. */
+  @Get('sources/:sourceId/batches')
+  listBatches(
+    @Param('campaignId') campaignId: string,
+    @Param('sourceId') sourceId: string,
+  ) {
+    return this.service.listBatches(campaignId, sourceId);
+  }
+
   @Roles(Role.ANALYST, Role.SUPERVISOR)
   @Audit('CAMPAIGN_ADD_SOURCE', 'DataSource')
   @Post('sources')

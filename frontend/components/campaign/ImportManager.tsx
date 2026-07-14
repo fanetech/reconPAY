@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Wand2,
+  History,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -86,6 +87,20 @@ interface Entry {
   counterparty: string | null;
   category: string | null;
 }
+
+interface BatchHistoryItem {
+  id: string;
+  status: string;
+  rowCount: number;
+  errorCount: number;
+  inserted: number;
+  createdAt: string;
+}
+
+const BATCH_STATUS_LABEL: Record<string, string> = {
+  STAGED: 'En attente',
+  COMMITTED: 'Chargé',
+};
 
 const SIDE_LABEL = { LEFT: 'Gauche (transactions)', RIGHT: 'Droite (règlements/paiements)' };
 
@@ -282,6 +297,21 @@ function SourceCard({
   const [mapping, setMapping] = useState<ColumnMapping>({});
   const [remapBusy, setRemapBusy] = useState(false);
   const [remapMsg, setRemapMsg] = useState<string | null>(null);
+  const [history, setHistory] = useState<BatchHistoryItem[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+
+  async function loadHistory() {
+    const res = await fetch(
+      `/api/backend/campaigns/${campaignId}/sources/${source.id}/batches`,
+      { cache: 'no-store' },
+    );
+    if (res.ok) setHistory(await res.json());
+  }
+
+  useEffect(() => {
+    void loadHistory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source.id]);
 
   async function loadPreview(batchId: string) {
     const pv = await fetch(
@@ -310,6 +340,7 @@ function SourceCard({
       setResult(data);
       setMapping(data.mapping ?? {});
       await loadPreview(data.batchId);
+      await loadHistory();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur');
     } finally {
@@ -333,6 +364,7 @@ function SourceCard({
       setResult(data);
       setMapping(data.mapping ?? {});
       await loadPreview(data.batchId);
+      await loadHistory();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur');
     } finally {
@@ -358,6 +390,7 @@ function SourceCard({
       if (!res.ok) throw new Error(data.message ?? 'Échec');
       setResult((r) => (r ? { ...r, ...data } : data));
       await loadPreview(result.batchId);
+      await loadHistory();
       setRemapMsg('Mapping appliqué.');
     } catch (e) {
       setRemapMsg(e instanceof Error ? e.message : 'Erreur');
@@ -379,6 +412,7 @@ function SourceCard({
       if (res.ok) {
         setCommitted(true);
         onChanged();
+        await loadHistory();
       }
     } finally {
       setBusy(false);
@@ -550,6 +584,55 @@ function SourceCard({
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                 Valider le chargement ({result.staged} lignes)
               </Button>
+            )}
+          </div>
+        )}
+
+        {history.length > 0 && (
+          <div className="rounded-md border">
+            <button
+              type="button"
+              onClick={() => setHistoryOpen((o) => !o)}
+              className="flex w-full items-center gap-1.5 px-3 py-2 text-sm font-medium hover:bg-accent"
+            >
+              <History className="h-3.5 w-3.5" />
+              Historique des chargements ({history.length})
+            </button>
+            {historyOpen && (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Date</TableHead>
+                    <TableHead>Statut</TableHead>
+                    <TableHead className="text-right">Lignes valides</TableHead>
+                    <TableHead className="text-right">Invalides</TableHead>
+                    <TableHead className="text-right">Lues</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {history.map((h) => (
+                    <TableRow key={h.id}>
+                      <TableCell className="text-muted-foreground">
+                        {formatDate(h.createdAt)}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={h.status === 'COMMITTED' ? 'success' : 'muted'}>
+                          {BATCH_STATUS_LABEL[h.status] ?? h.status}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{h.inserted}</TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {h.errorCount > 0 ? (
+                          <span className="text-warning">{h.errorCount}</span>
+                        ) : (
+                          0
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{h.rowCount}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             )}
           </div>
         )}
