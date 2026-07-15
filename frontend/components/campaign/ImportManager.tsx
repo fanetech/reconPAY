@@ -95,6 +95,8 @@ interface BatchHistoryItem {
   errorCount: number;
   inserted: number;
   createdAt: string;
+  mapping: ColumnMapping;
+  headers: string[];
 }
 
 const BATCH_STATUS_LABEL: Record<string, string> = {
@@ -299,6 +301,9 @@ function SourceCard({
   const [remapMsg, setRemapMsg] = useState<string | null>(null);
   const [history, setHistory] = useState<BatchHistoryItem[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // Lot rouvert depuis l'historique : il faut ré-appliquer le mapping (qui le
+  // remet en STAGED) avant de pouvoir re-valider le chargement.
+  const [needsRemap, setNeedsRemap] = useState(false);
 
   async function loadHistory() {
     const res = await fetch(
@@ -321,6 +326,29 @@ function SourceCard({
     if (pv.ok) setPreview((await pv.json()).entries);
   }
 
+  /**
+   * Rouvre un lot de l'historique (même déjà chargé) pour modifier son
+   * mapping : on reconstitue le contexte de travail (result + mapping +
+   * aperçu) et on ouvre le formulaire de mapping, comme pour un upload frais.
+   */
+  async function editBatch(item: BatchHistoryItem) {
+    setError(null);
+    setRemapMsg(null);
+    setCommitted(false);
+    setNeedsRemap(true);
+    setResult({
+      batchId: item.id,
+      staged: item.inserted,
+      totalRows: item.rowCount,
+      errorCount: item.errorCount,
+      errors: [],
+      headers: item.headers,
+      mapping: item.mapping,
+    });
+    setMapping(item.mapping ?? {});
+    await loadPreview(item.id);
+  }
+
   async function upload() {
     if (!file) return;
     setBusy(true);
@@ -328,6 +356,7 @@ function SourceCard({
     setResult(null);
     setPreview([]);
     setCommitted(false);
+    setNeedsRemap(false);
     try {
       const fd = new FormData();
       fd.append('file', file);
@@ -354,6 +383,7 @@ function SourceCard({
     setResult(null);
     setPreview([]);
     setCommitted(false);
+    setNeedsRemap(false);
     try {
       const res = await fetch(
         `/api/backend/campaigns/${campaignId}/sources/${source.id}/import`,
@@ -391,7 +421,8 @@ function SourceCard({
       setResult((r) => (r ? { ...r, ...data } : data));
       await loadPreview(result.batchId);
       await loadHistory();
-      setRemapMsg('Mapping appliqué.');
+      setNeedsRemap(false);
+      setRemapMsg('Mapping appliqué. Vous pouvez maintenant valider.');
     } catch (e) {
       setRemapMsg(e instanceof Error ? e.message : 'Erreur');
     } finally {
@@ -580,10 +611,21 @@ function SourceCard({
                 <CheckCircle2 className="h-4 w-4" /> Chargement validé.
               </div>
             ) : (
-              <Button onClick={commit} disabled={busy || result.staged === 0}>
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                Valider le chargement ({result.staged} lignes)
-              </Button>
+              <div className="space-y-1">
+                <Button
+                  onClick={commit}
+                  disabled={busy || result.staged === 0 || needsRemap}
+                >
+                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                  Valider le chargement ({result.staged} lignes)
+                </Button>
+                {needsRemap && (
+                  <p className="text-xs text-muted-foreground">
+                    Modification d’un chargement existant : ajustez le mapping
+                    puis cliquez « Appliquer le mapping » avant de valider.
+                  </p>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -607,6 +649,7 @@ function SourceCard({
                     <TableHead className="text-right">Lignes valides</TableHead>
                     <TableHead className="text-right">Invalides</TableHead>
                     <TableHead className="text-right">Lues</TableHead>
+                    <TableHead />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -629,6 +672,16 @@ function SourceCard({
                         )}
                       </TableCell>
                       <TableCell className="text-right tabular-nums">{h.rowCount}</TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => editBatch(h)}
+                        >
+                          <Wand2 className="h-3.5 w-3.5" /> Modifier le mapping
+                        </Button>
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

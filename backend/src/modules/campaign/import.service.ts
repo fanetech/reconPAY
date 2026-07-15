@@ -110,9 +110,14 @@ export class ImportService {
         report: true,
       },
     });
-    // N'expose pas rawRows (volumineux, usage interne au remap).
+    // N'expose pas rawRows (volumineux, usage interne au remap) ; expose le
+    // mapping et les en-têtes pour pouvoir rouvrir/modifier le mapping d'un lot.
     return batches.map((b) => {
-      const report = (b.report ?? {}) as { mapping?: unknown; inserted?: number };
+      const report = (b.report ?? {}) as {
+        mapping?: unknown;
+        inserted?: number;
+        headers?: string[];
+      };
       return {
         id: b.id,
         status: b.status,
@@ -120,6 +125,8 @@ export class ImportService {
         errorCount: b.errorCount,
         inserted: report.inserted ?? b.rowCount - b.errorCount,
         createdAt: b.createdAt,
+        mapping: report.mapping ?? {},
+        headers: report.headers ?? [],
       };
     });
   }
@@ -264,10 +271,13 @@ export class ImportService {
   }
 
   /**
-   * Ré-applique un mapping de colonnes différent sur un lot déjà en staging,
-   * sans réupload : on repart des `rawData` bruts conservés sur chaque ligne
-   * STAGED, on renormalise, puis on remplace les lignes du lot. Le lot doit
-   * être encore STAGED (pas déjà chargé définitivement).
+   * Ré-applique un mapping de colonnes différent sur un lot, sans réupload :
+   * on repart des `rawData` bruts conservés, on renormalise, puis on remplace
+   * les lignes du lot (qui repassent en STAGED, à re-valider). Fonctionne aussi
+   * sur un lot déjà chargé (COMMITTED) : ses anciennes lignes — même
+   * rapprochées — sont supprimées, les résultats de rapprochement qui les
+   * concernaient sont purgés et leurs contreparties d'autres lots remises en
+   * LOADED (le rapprochement est alors à relancer).
    */
   async remap(campaignId: string, batchId: string, mapping: ColumnMapping) {
     const campaign = await this.getCampaign(campaignId);
@@ -275,11 +285,6 @@ export class ImportService {
       where: { id: batchId, campaignId },
     });
     if (!batch) throw new NotFoundException('Lot introuvable.');
-    if (batch.status === ImportStatus.COMMITTED) {
-      throw new BadRequestException(
-        'Lot déjà chargé : impossible de modifier le mapping.',
-      );
-    }
     const source = await this.prisma.dataSource.findFirst({
       where: { id: batch.sourceId, campaignId },
     });
@@ -293,17 +298,17 @@ export class ImportService {
 
     // Repart des lignes brutes conservées à l'upload (couvre le cas où le
     // mapping initial n'avait validé AUCUNE ligne, donc rien en LedgerEntry).
-    // Fallback sur les rawData des lignes STAGED pour les très gros fichiers
-    // (rawRows non conservées au-delà de MAX_RAWROWS_STORED).
+    // Fallback sur les rawData des lignes du lot (tout statut) pour les très
+    // gros fichiers (rawRows non conservées au-delà de MAX_RAWROWS_STORED).
     let rows: RawRow[];
     if (report.rawRows) {
       rows = report.rawRows;
     } else {
-      const staged = await this.prisma.ledgerEntry.findMany({
-        where: { importBatchId: batchId, status: LedgerStatus.STAGED },
+      const existing = await this.prisma.ledgerEntry.findMany({
+        where: { importBatchId: batchId },
         select: { rawData: true },
       });
-      rows = staged.map((e) => e.rawData as RawRow);
+      rows = existing.map((e) => e.rawData as RawRow);
     }
 
     const rules = campaign.rules as unknown as MatchingRules;
@@ -311,9 +316,64 @@ export class ImportService {
     const keyColumns = matchingKeyColumnsFor(rules, source.side);
     const { valid, errors } = normalizeRows(rows, mapping, stripPrefixes, keyColumns);
 
+    // Lignes actuelles du lot (à remplacer) + leurs contreparties appariées
+    // dans d'autres lots : ces contreparties doivent être « dé-rapprochées »
+    // (repassées en LOADED) puisque leur match va disparaître.
+    const oldEntries = await this.prisma.ledgerEntry.findMany({
+      where: { importBatchId: batchId },
+      select: { id: true },
+    });
+    const oldIds = oldEntries.map((e) => e.id);
+
+    const linkedResults = oldIds.length
+      ? await this.prisma.matchResult.findMany({
+          where: {
+            campaignId,
+            OR: [
+              { leftEntryId: { in: oldIds } },
+              { rightEntryId: { in: oldIds } },
+            ],
+          },
+          select: { id: true, leftEntryId: true, rightEntryId: true },
+        })
+      : [];
+    // Contreparties (hors lot courant) à remettre en LOADED.
+    const oldIdSet = new Set(oldIds);
+    const counterpartIds = new Set<string>();
+    for (const r of linkedResults) {
+      for (const id of [r.leftEntryId, r.rightEntryId]) {
+        if (id && !oldIdSet.has(id)) counterpartIds.add(id);
+      }
+    }
+
     await this.prisma.$transaction([
+      // Purge les résultats de rapprochement et écarts touchant le lot.
+      this.prisma.matchResult.deleteMany({
+        where: {
+          campaignId,
+          OR: [
+            { leftEntryId: { in: oldIds } },
+            { rightEntryId: { in: oldIds } },
+          ],
+        },
+      }),
+      this.prisma.campaignDiscrepancy.deleteMany({
+        where: {
+          campaignId,
+          OR: [
+            { leftEntryId: { in: oldIds } },
+            { rightEntryId: { in: oldIds } },
+          ],
+        },
+      }),
+      // Contreparties d'autres lots : retour en LOADED (à re-rapprocher).
+      this.prisma.ledgerEntry.updateMany({
+        where: { id: { in: [...counterpartIds] } },
+        data: { status: LedgerStatus.LOADED },
+      }),
+      // Remplace les lignes du lot.
       this.prisma.ledgerEntry.deleteMany({
-        where: { importBatchId: batchId, status: LedgerStatus.STAGED },
+        where: { importBatchId: batchId },
       }),
       this.prisma.dataSource.update({
         where: { id: source.id },
@@ -322,6 +382,7 @@ export class ImportService {
       this.prisma.importBatch.update({
         where: { id: batchId },
         data: {
+          status: ImportStatus.STAGED,
           rowCount: rows.length,
           errorCount: errors.length,
           report: {
