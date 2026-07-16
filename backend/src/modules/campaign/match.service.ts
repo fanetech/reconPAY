@@ -72,7 +72,8 @@ export class MatchService {
     if (!campaign) throw new NotFoundException('Campagne introuvable.');
     const rules = campaign.rules as unknown as MatchingRules;
 
-    // Périmètre du run (catégorie/période). Le scope cadre aussi le reset.
+    // Périmètre d'appariement du run (catégorie/période). Le mode agit comme
+    // un FILTRE EXCLUSIF : seules les lignes du périmètre sont candidates.
     const scopeFilter: Prisma.LedgerEntryWhereInput = { campaignId };
     if (scope.category) scopeFilter.category = scope.category;
     if (scope.from || scope.to) {
@@ -81,40 +82,18 @@ export class MatchService {
       if (scope.to) scopeFilter.valueDate.lte = new Date(scope.to);
     }
 
-    // Relancer = recalcul propre : on réinitialise les lignes déjà traitées du
-    // périmètre (MATCHED/DISCREPANCY → LOADED) et on purge leurs résultats/écarts.
-    const scopedIds = (
-      await this.prisma.ledgerEntry.findMany({
-        where: { ...scopeFilter, status: { not: LedgerStatus.STAGED } },
-        select: { id: true },
-      })
-    ).map((e) => e.id);
-    if (scopedIds.length > 0) {
-      await this.prisma.$transaction([
-        this.prisma.matchResult.deleteMany({
-          where: {
-            campaignId,
-            OR: [
-              { leftEntryId: { in: scopedIds } },
-              { rightEntryId: { in: scopedIds } },
-            ],
-          },
-        }),
-        this.prisma.campaignDiscrepancy.deleteMany({
-          where: {
-            campaignId,
-            OR: [
-              { leftEntryId: { in: scopedIds } },
-              { rightEntryId: { in: scopedIds } },
-            ],
-          },
-        }),
-        this.prisma.ledgerEntry.updateMany({
-          where: { id: { in: scopedIds } },
-          data: { status: LedgerStatus.LOADED },
-        }),
-      ]);
-    }
+    // Relancer = recalcul complet : on réinitialise TOUTE la campagne
+    // (MATCHED/DISCREPANCY/UNMATCHED → LOADED) et on purge tous les
+    // résultats/écarts, quel que soit le mode. Le run n'apparie ensuite que
+    // les lignes du périmètre choisi ; les autres restent « à traiter ».
+    await this.prisma.$transaction([
+      this.prisma.matchResult.deleteMany({ where: { campaignId } }),
+      this.prisma.campaignDiscrepancy.deleteMany({ where: { campaignId } }),
+      this.prisma.ledgerEntry.updateMany({
+        where: { campaignId, status: { not: LedgerStatus.STAGED } },
+        data: { status: LedgerStatus.LOADED },
+      }),
+    ]);
 
     const where: Prisma.LedgerEntryWhereInput = {
       ...scopeFilter,

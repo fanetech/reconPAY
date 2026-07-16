@@ -111,21 +111,27 @@ export function MatchManager({ campaignId }: { campaignId: string }) {
     <div className="space-y-6">
       <Card>
         <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5">
-          <div className="flex items-center gap-3">
-            <span className="text-sm text-muted-foreground">Mode :</span>
-            <Select value={category} onValueChange={setCategory}>
-              <SelectTrigger className="w-56">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL}>Global (tout le registre)</SelectItem>
-                {categories.map((c) => (
-                  <SelectItem key={c} value={c}>
-                    Catégorie : {c}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-3">
+              <span className="text-sm text-muted-foreground">Mode :</span>
+              <Select value={category} onValueChange={setCategory}>
+                <SelectTrigger className="w-56">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL}>Global (tout le registre)</SelectItem>
+                  {categories.map((c) => (
+                    <SelectItem key={c} value={c}>
+                      Canal : {c}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Chaque lancement recalcule toute la campagne et n’apparie que les
+              lignes du mode choisi.
+            </p>
           </div>
           <Button onClick={run} disabled={busy}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
