@@ -17,6 +17,9 @@ import { formatFcfa, formatPercent } from '@/lib/format';
 interface CategoryIndicator {
   category: string;
   count: number;
+  countLeft: number;
+  countRight: number;
+  countGap: number;
   amount: string;
   amountLeft: string;
   amountRight: string;
@@ -144,7 +147,9 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
               <TableHeader>
                 <TableRow>
                   <TableHead>Canal / catégorie</TableHead>
-                  <TableHead className="text-right">Volume</TableHead>
+                  <TableHead className="text-right">Vol. gauche</TableHead>
+                  <TableHead className="text-right">Vol. droite</TableHead>
+                  <TableHead className="text-right">Vol. écarts</TableHead>
                   <TableHead className="text-right">Montant gauche</TableHead>
                   <TableHead className="text-right">Montant droite</TableHead>
                   <TableHead className="text-right">Montant écarts</TableHead>
@@ -155,7 +160,19 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
                 {(data?.volumeByCategory ?? []).map((c) => (
                   <TableRow key={c.category}>
                     <TableCell>{c.category}</TableCell>
-                    <TableCell className="text-right tabular-nums">{c.count}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {c.countLeft ?? 0}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {c.countRight ?? 0}
+                    </TableCell>
+                    <TableCell
+                      className={`text-right tabular-nums ${
+                        c.countGap ? 'text-warning' : ''
+                      }`}
+                    >
+                      {c.countGap ?? 0}
+                    </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {formatFcfa(c.amountLeft ?? '0')}
                     </TableCell>
@@ -180,7 +197,7 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
                 ))}
                 {(!data || data.volumeByCategory.length === 0) && (
                   <TableRow>
-                    <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
+                    <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
                       Aucune donnée. Chargez des fichiers puis lancez un rapprochement.
                     </TableCell>
                   </TableRow>

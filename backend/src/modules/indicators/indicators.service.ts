@@ -13,7 +13,10 @@ import { RedisService } from '../../redis/redis.service';
 
 export interface CategoryIndicator {
   category: string;
-  count: number;
+  count: number; // total gauche+droite (rétro-compat)
+  countLeft: number; // nb de transactions (côté gauche)
+  countRight: number; // nb de paiements/règlements (côté droit)
+  countGap: number; // nb de lignes en écart (DISCREPANCY)
   amount: string; // BigInt sérialisé (total gauche+droite, rétro-compat)
   amountLeft: string; // total des transactions (côté gauche)
   amountRight: string; // total des paiements/règlements (côté droit)
@@ -120,6 +123,8 @@ export class IndicatorsService {
       Array<{
         category: string;
         count: bigint;
+        count_left: bigint;
+        count_right: bigint;
         amount: bigint;
         amount_left: bigint;
         amount_right: bigint;
@@ -129,6 +134,8 @@ export class IndicatorsService {
     >(Prisma.sql`
       SELECT COALESCE("category", 'Sans catégorie') AS category,
              COUNT(*)::bigint AS count,
+             COUNT(*) FILTER (WHERE "side" = 'LEFT')::bigint AS count_left,
+             COUNT(*) FILTER (WHERE "side" = 'RIGHT')::bigint AS count_right,
              COALESCE(SUM("amount"), 0)::bigint AS amount,
              COALESCE(SUM("amount") FILTER (WHERE "side" = 'LEFT'), 0)::bigint AS amount_left,
              COALESCE(SUM("amount") FILTER (WHERE "side" = 'RIGHT'), 0)::bigint AS amount_right,
@@ -194,6 +201,9 @@ export class IndicatorsService {
       volumeByCategory: categoryRows.map((r) => ({
         category: r.category,
         count: Number(r.count),
+        countLeft: Number(r.count_left),
+        countRight: Number(r.count_right),
+        countGap: Number(r.failed),
         amount: r.amount.toString(),
         amountLeft: r.amount_left.toString(),
         amountRight: r.amount_right.toString(),
