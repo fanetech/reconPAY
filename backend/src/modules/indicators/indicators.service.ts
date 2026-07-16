@@ -14,7 +14,10 @@ import { RedisService } from '../../redis/redis.service';
 export interface CategoryIndicator {
   category: string;
   count: number;
-  amount: string; // BigInt sérialisé
+  amount: string; // BigInt sérialisé (total gauche+droite, rétro-compat)
+  amountLeft: string; // total des transactions (côté gauche)
+  amountRight: string; // total des paiements/règlements (côté droit)
+  amountGap: string; // montant des lignes en écart (DISCREPANCY)
   failureRate: number; // part de lignes en écart [0..1]
 }
 
@@ -27,6 +30,11 @@ export interface CampaignIndicators {
     discrepancy: number;
     unmatched: number;
     loaded: number;
+  };
+  amounts: {
+    left: string; // total des transactions (côté gauche)
+    right: string; // total des paiements/règlements (côté droit)
+    gap: string; // montant des lignes en écart (DISCREPANCY)
   };
   volumeByCategory: CategoryIndicator[];
   avgLatencyDays: number | null; // délai moyen gauche↔droite des paires rapprochées
@@ -102,19 +110,46 @@ export class IndicatorsService {
         }),
       ]);
 
-    // Volumes + taux d'échec par catégorie (canal).
+    // Volumes + montants par côté + taux d'échec par catégorie (canal).
     const categoryRows = await this.prisma.$queryRaw<
-      Array<{ category: string; count: bigint; amount: bigint; failed: bigint }>
+      Array<{
+        category: string;
+        count: bigint;
+        amount: bigint;
+        amount_left: bigint;
+        amount_right: bigint;
+        amount_gap: bigint;
+        failed: bigint;
+      }>
     >(Prisma.sql`
       SELECT COALESCE("category", 'Sans catégorie') AS category,
              COUNT(*)::bigint AS count,
              COALESCE(SUM("amount"), 0)::bigint AS amount,
+             COALESCE(SUM("amount") FILTER (WHERE "side" = 'LEFT'), 0)::bigint AS amount_left,
+             COALESCE(SUM("amount") FILTER (WHERE "side" = 'RIGHT'), 0)::bigint AS amount_right,
+             COALESCE(SUM("amount") FILTER (WHERE "status" = 'DISCREPANCY'), 0)::bigint AS amount_gap,
              COUNT(*) FILTER (WHERE "status" = 'DISCREPANCY')::bigint AS failed
       FROM "LedgerEntry"
       WHERE "campaignId" = ${campaignId} AND "status" <> 'STAGED'
       GROUP BY 1
       ORDER BY count DESC
     `);
+
+    // Totaux globaux par côté + montant des écarts.
+    const totalsRows = await this.prisma.$queryRaw<
+      Array<{ amount_left: bigint; amount_right: bigint; amount_gap: bigint }>
+    >(Prisma.sql`
+      SELECT COALESCE(SUM("amount") FILTER (WHERE "side" = 'LEFT'), 0)::bigint AS amount_left,
+             COALESCE(SUM("amount") FILTER (WHERE "side" = 'RIGHT'), 0)::bigint AS amount_right,
+             COALESCE(SUM("amount") FILTER (WHERE "status" = 'DISCREPANCY'), 0)::bigint AS amount_gap
+      FROM "LedgerEntry"
+      WHERE "campaignId" = ${campaignId} AND "status" <> 'STAGED'
+    `);
+    const totals = totalsRows[0] ?? {
+      amount_left: 0n,
+      amount_right: 0n,
+      amount_gap: 0n,
+    };
 
     // Latence moyenne (jours) entre les deux côtés des paires rapprochées.
     const latencyRows = await this.prisma.$queryRaw<
@@ -144,10 +179,18 @@ export class IndicatorsService {
       generatedAt: new Date().toISOString(),
       autoMatchRate: denom > 0 ? round(matched / denom) : 0,
       counts: { matched, discrepancy, unmatched, loaded },
+      amounts: {
+        left: totals.amount_left.toString(),
+        right: totals.amount_right.toString(),
+        gap: totals.amount_gap.toString(),
+      },
       volumeByCategory: categoryRows.map((r) => ({
         category: r.category,
         count: Number(r.count),
         amount: r.amount.toString(),
+        amountLeft: r.amount_left.toString(),
+        amountRight: r.amount_right.toString(),
+        amountGap: r.amount_gap.toString(),
         failureRate:
           Number(r.count) > 0 ? round(Number(r.failed) / Number(r.count)) : 0,
       })),

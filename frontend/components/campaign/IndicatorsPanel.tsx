@@ -18,6 +18,9 @@ interface CategoryIndicator {
   category: string;
   count: number;
   amount: string;
+  amountLeft: string;
+  amountRight: string;
+  amountGap: string;
   failureRate: number;
 }
 
@@ -25,6 +28,7 @@ interface Indicators {
   generatedAt: string;
   autoMatchRate: number;
   counts: { matched: number; discrepancy: number; unmatched: number; loaded: number };
+  amounts?: { left: string; right: string; gap: string };
   volumeByCategory: CategoryIndicator[];
   avgLatencyDays: number | null;
   openDiscrepancies: number;
@@ -110,6 +114,22 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
         <Kpi label="À traiter (LOADED)" value={data?.counts.loaded ?? '—'} />
       </div>
 
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <Kpi
+          label="Montant transactions (gauche)"
+          value={data?.amounts ? formatFcfa(data.amounts.left) : '—'}
+        />
+        <Kpi
+          label="Montant paiements (droite)"
+          value={data?.amounts ? formatFcfa(data.amounts.right) : '—'}
+        />
+        <Kpi
+          label="Montant des écarts"
+          value={data?.amounts ? formatFcfa(data.amounts.gap) : '—'}
+          accent={Boolean(data?.amounts && data.amounts.gap !== '0')}
+        />
+      </div>
+
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Volumes et taux d’échec par canal</CardTitle>
@@ -121,7 +141,9 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
                 <TableRow>
                   <TableHead>Canal / catégorie</TableHead>
                   <TableHead className="text-right">Volume</TableHead>
-                  <TableHead className="text-right">Montant</TableHead>
+                  <TableHead className="text-right">Montant gauche</TableHead>
+                  <TableHead className="text-right">Montant droite</TableHead>
+                  <TableHead className="text-right">Montant écarts</TableHead>
                   <TableHead className="text-right">Taux d’échec</TableHead>
                 </TableRow>
               </TableHeader>
@@ -131,7 +153,17 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
                     <TableCell>{c.category}</TableCell>
                     <TableCell className="text-right tabular-nums">{c.count}</TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {formatFcfa(c.amount)}
+                      {formatFcfa(c.amountLeft ?? '0')}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatFcfa(c.amountRight ?? '0')}
+                    </TableCell>
+                    <TableCell
+                      className={`text-right tabular-nums ${
+                        c.amountGap && c.amountGap !== '0' ? 'text-warning' : ''
+                      }`}
+                    >
+                      {formatFcfa(c.amountGap ?? '0')}
                     </TableCell>
                     <TableCell
                       className={`text-right tabular-nums ${
@@ -144,7 +176,7 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
                 ))}
                 {(!data || data.volumeByCategory.length === 0) && (
                   <TableRow>
-                    <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
+                    <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
                       Aucune donnée. Chargez des fichiers puis lancez un rapprochement.
                     </TableCell>
                   </TableRow>
@@ -158,12 +190,26 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
   );
 }
 
-function Kpi({ label, value }: { label: string; value: string | number }) {
+function Kpi({
+  label,
+  value,
+  accent = false,
+}: {
+  label: string;
+  value: string | number;
+  accent?: boolean;
+}) {
   return (
     <Card>
       <CardContent className="p-5">
         <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
-        <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
+        <div
+          className={`mt-1 text-2xl font-semibold tabular-nums ${
+            accent ? 'text-warning' : ''
+          }`}
+        >
+          {value}
+        </div>
       </CardContent>
     </Card>
   );
