@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -27,6 +28,20 @@ export class ImportController {
   @Get('sources')
   listSources(@Param('campaignId') campaignId: string) {
     return this.service.listSources(campaignId);
+  }
+
+  /**
+   * Suppression d'une source (et de tous ses lots/lignes/rapprochements).
+   * Action destructrice réservée à l'ADMIN de la structure.
+   */
+  @Roles(Role.ADMIN)
+  @Audit('CAMPAIGN_DELETE_SOURCE', 'DataSource')
+  @Delete('sources/:sourceId')
+  deleteSource(
+    @Param('campaignId') campaignId: string,
+    @Param('sourceId') sourceId: string,
+  ) {
+    return this.service.deleteSource(campaignId, sourceId);
   }
 
   /** Historique des chargements (lots) d'une source, du plus récent au plus ancien. */

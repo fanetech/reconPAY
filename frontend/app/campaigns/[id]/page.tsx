@@ -81,7 +81,7 @@ export default async function CampaignDetailPage({
           </TabsList>
 
           <TabsContent value="sources">
-            <ImportManager campaignId={c.id} />
+            <ImportManager campaignId={c.id} role={user!.role} />
           </TabsContent>
           <TabsContent value="match">
             <div className="space-y-6">

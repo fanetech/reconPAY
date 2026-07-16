@@ -89,6 +89,71 @@ export class ImportService {
   }
 
   /**
+   * Supprime une source et TOUT ce qui en dépend : lots d'import et lignes de
+   * registre (cascade Prisma), résultats de rapprochement et écarts qui
+   * référencaient ces lignes (purgés explicitement), et les contreparties
+   * d'autres sources qui leur étaient appariées (remises en LOADED, à
+   * re-rapprocher). Action destructrice — réservée à l'ADMIN (contrôleur).
+   */
+  async deleteSource(campaignId: string, sourceId: string) {
+    const source = await this.prisma.dataSource.findFirst({
+      where: { id: sourceId, campaignId },
+    });
+    if (!source) throw new NotFoundException('Source introuvable.');
+
+    const entries = await this.prisma.ledgerEntry.findMany({
+      where: { sourceId },
+      select: { id: true },
+    });
+    const ids = entries.map((e) => e.id);
+
+    // Contreparties (autres sources) appariées à des lignes de cette source.
+    const idSet = new Set(ids);
+    const counterpartIds = new Set<string>();
+    if (ids.length > 0) {
+      const linked = await this.prisma.matchResult.findMany({
+        where: {
+          campaignId,
+          OR: [{ leftEntryId: { in: ids } }, { rightEntryId: { in: ids } }],
+        },
+        select: { leftEntryId: true, rightEntryId: true },
+      });
+      for (const r of linked) {
+        for (const id of [r.leftEntryId, r.rightEntryId]) {
+          if (id && !idSet.has(id)) counterpartIds.add(id);
+        }
+      }
+    }
+
+    await this.prisma.$transaction([
+      ...(ids.length > 0
+        ? [
+            this.prisma.matchResult.deleteMany({
+              where: {
+                campaignId,
+                OR: [{ leftEntryId: { in: ids } }, { rightEntryId: { in: ids } }],
+              },
+            }),
+            this.prisma.campaignDiscrepancy.deleteMany({
+              where: {
+                campaignId,
+                OR: [{ leftEntryId: { in: ids } }, { rightEntryId: { in: ids } }],
+              },
+            }),
+            this.prisma.ledgerEntry.updateMany({
+              where: { id: { in: [...counterpartIds] } },
+              data: { status: LedgerStatus.LOADED },
+            }),
+          ]
+        : []),
+      // Cascade Prisma : batches + entries de la source suivent.
+      this.prisma.dataSource.delete({ where: { id: sourceId } }),
+    ]);
+
+    return { deleted: true, removedEntries: ids.length };
+  }
+
+  /**
    * Historique des chargements d'une source : tous les lots (STAGED ou
    * COMMITTED), du plus récent au plus ancien. Rien n'est jamais supprimé —
    * permet de voir ce qui a déjà été chargé (date, statut, volumes, erreurs).

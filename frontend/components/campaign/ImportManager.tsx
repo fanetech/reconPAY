@@ -11,6 +11,7 @@ import {
   AlertCircle,
   Wand2,
   History,
+  Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -106,7 +107,13 @@ const BATCH_STATUS_LABEL: Record<string, string> = {
 
 const SIDE_LABEL = { LEFT: 'Gauche (transactions)', RIGHT: 'Droite (règlements/paiements)' };
 
-export function ImportManager({ campaignId }: { campaignId: string }) {
+export function ImportManager({
+  campaignId,
+  role,
+}: {
+  campaignId: string;
+  role?: string;
+}) {
   const router = useRouter();
   const [sources, setSources] = useState<Source[]>([]);
 
@@ -145,7 +152,9 @@ export function ImportManager({ campaignId }: { campaignId: string }) {
               key={s.id}
               campaignId={campaignId}
               source={s}
+              canDelete={role === 'ADMIN'}
               onChanged={() => router.refresh()}
+              onDeleted={loadSources}
             />
           ))}
         </div>
@@ -284,14 +293,20 @@ function AddSourceDialog({
 function SourceCard({
   campaignId,
   source,
+  canDelete = false,
   onChanged,
+  onDeleted,
 }: {
   campaignId: string;
   source: Source;
+  canDelete?: boolean;
   onChanged: () => void;
+  onDeleted?: () => void;
 }) {
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [result, setResult] = useState<UploadResult | null>(null);
   const [preview, setPreview] = useState<Entry[]>([]);
   const [committed, setCommitted] = useState(false);
@@ -450,16 +465,80 @@ function SourceCard({
     }
   }
 
+  /** Supprime la source et toutes ses données (ADMIN uniquement). */
+  async function deleteSource() {
+    setDeleting(true);
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/backend/campaigns/${campaignId}/sources/${source.id}`,
+        { method: 'DELETE' },
+      );
+      if (!res.ok) {
+        const d = await res.json().catch(() => null);
+        throw new Error(d?.message ?? 'Échec de la suppression');
+      }
+      onChanged();
+      onDeleted?.();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Erreur');
+      setConfirmDelete(false);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          {source.label}
-          <Badge variant={source.side === 'LEFT' ? 'default' : 'secondary'}>
-            {SIDE_LABEL[source.side]}
-          </Badge>
-          <Badge variant="muted">{source.kind}</Badge>
-        </CardTitle>
+        <div className="flex items-start justify-between gap-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            {source.label}
+            <Badge variant={source.side === 'LEFT' ? 'default' : 'secondary'}>
+              {SIDE_LABEL[source.side]}
+            </Badge>
+            <Badge variant="muted">{source.kind}</Badge>
+          </CardTitle>
+          {canDelete &&
+            (confirmDelete ? (
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-destructive">
+                  Supprimer la source et toutes ses données (lots, lignes,
+                  rapprochements) ?
+                </span>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  onClick={deleteSource}
+                  disabled={deleting}
+                >
+                  {deleting ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-3.5 w-3.5" />
+                  )}
+                  Confirmer
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setConfirmDelete(false)}
+                  disabled={deleting}
+                >
+                  Annuler
+                </Button>
+              </div>
+            ) : (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-destructive"
+                onClick={() => setConfirmDelete(true)}
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Supprimer
+              </Button>
+            ))}
+        </div>
       </CardHeader>
       <CardContent className="space-y-4">
         {isFile ? (
