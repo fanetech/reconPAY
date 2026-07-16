@@ -111,6 +111,11 @@ export class IndicatorsService {
       ]);
 
     // Volumes + montants par côté + taux d'échec par catégorie (canal).
+    // Périmètre : uniquement les lignes TRAITÉES par le rapprochement
+    // (MATCHED/DISCREPANCY/UNMATCHED). Les lignes LOADED (« à traiter »,
+    // ex. canaux non couverts par le dernier run en mode exclusif) sont
+    // exclues pour rester cohérent avec le run — elles restent visibles via
+    // le compteur « À traiter ».
     const categoryRows = await this.prisma.$queryRaw<
       Array<{
         category: string;
@@ -130,12 +135,13 @@ export class IndicatorsService {
              COALESCE(SUM("amount") FILTER (WHERE "status" = 'DISCREPANCY'), 0)::bigint AS amount_gap,
              COUNT(*) FILTER (WHERE "status" = 'DISCREPANCY')::bigint AS failed
       FROM "LedgerEntry"
-      WHERE "campaignId" = ${campaignId} AND "status" <> 'STAGED'
+      WHERE "campaignId" = ${campaignId}
+        AND "status" IN ('MATCHED', 'DISCREPANCY', 'UNMATCHED')
       GROUP BY 1
       ORDER BY count DESC
     `);
 
-    // Totaux globaux par côté + montant des écarts.
+    // Totaux globaux par côté + montant des écarts (même périmètre : traité).
     const totalsRows = await this.prisma.$queryRaw<
       Array<{ amount_left: bigint; amount_right: bigint; amount_gap: bigint }>
     >(Prisma.sql`
@@ -143,7 +149,8 @@ export class IndicatorsService {
              COALESCE(SUM("amount") FILTER (WHERE "side" = 'RIGHT'), 0)::bigint AS amount_right,
              COALESCE(SUM("amount") FILTER (WHERE "status" = 'DISCREPANCY'), 0)::bigint AS amount_gap
       FROM "LedgerEntry"
-      WHERE "campaignId" = ${campaignId} AND "status" <> 'STAGED'
+      WHERE "campaignId" = ${campaignId}
+        AND "status" IN ('MATCHED', 'DISCREPANCY', 'UNMATCHED')
     `);
     const totals = totalsRows[0] ?? {
       amount_left: 0n,

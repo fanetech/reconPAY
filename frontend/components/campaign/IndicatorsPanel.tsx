@@ -133,6 +133,10 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Volumes et taux d’échec par canal</CardTitle>
+          <p className="text-xs text-muted-foreground">
+            Périmètre : lignes traitées par le rapprochement (les lignes « à
+            traiter » ne sont pas comptées ici).
+          </p>
         </CardHeader>
         <CardContent>
           <div className="rounded-lg border">
