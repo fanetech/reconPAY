@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
- * Mini-serveur de démonstration (Node natif, sans dépendance) : sert en JSON
- * les fichiers CSV posés dans data/transactions.csv et data/reglements.csv,
- * avec filtrage optionnel par plage de dates (?from=YYYY-MM-DD&to=YYYY-MM-DD).
+ * Mini-serveur de démonstration : sert en JSON les transactions/règlements
+ * lus depuis une vraie base PostgreSQL (réutilise le Postgres de la
+ * plateforme, base dédiée `demo_source` — cf. seed.js pour charger les
+ * données depuis data/*.csv), avec filtrage par plage de dates
+ * (?from=YYYY-MM-DD&to=YYYY-MM-DD) fait en SQL.
  *
  * Sert de source « API externe » pour la plateforme de réconciliation :
  * déclarer une DataSource de kind API pointant vers :
@@ -11,77 +13,31 @@
  * avec dataPath = "data" et des paramètres de date pour la fenêtre glissante.
  *
  * Démarrage : node server.js  (ou npm start), port 8090 par défaut.
+ * Connexion Postgres : variable DATABASE_URL, ou valeur par défaut ci-dessous.
  */
 const http = require('http');
-const fs = require('fs');
-const path = require('path');
 const { URL } = require('url');
+const { Pool } = require('pg');
 
 const PORT = process.env.PORT ? Number(process.env.PORT) : 8090;
-const DATA_DIR = path.join(__dirname, 'data');
+const DATABASE_URL =
+  process.env.DATABASE_URL ??
+  'postgresql://demo_source:demo_source_pwd@localhost:5432/demo_source';
 
-const FILES = {
+const pool = new Pool({ connectionString: DATABASE_URL });
+
+const DATASETS = {
   transactions: {
-    file: 'transactions.csv',
-    dateField: 'date_operation',
+    table: 'transactions',
+    dateColumn: 'date_operation',
+    columns: ['ref', 'montant', 'date_operation', 'canal', 'marchand'],
   },
   reglements: {
-    file: 'reglements.csv',
-    dateField: 'date_reglement',
+    table: 'reglements',
+    dateColumn: 'date_reglement',
+    columns: ['reference', 'montant', 'date_reglement', 'canal'],
   },
 };
-
-/** Parse un CSV simple (séparateur ; ou ,, première ligne = en-têtes). */
-function parseCsv(content) {
-  const lines = content
-    .replace(/^﻿/, '') // BOM
-    .split(/\r?\n/)
-    .filter((l) => l.trim().length > 0);
-  if (lines.length === 0) return [];
-  const delimiter = lines[0].includes(';') ? ';' : ',';
-  const headers = lines[0].split(delimiter).map((h) => h.trim().toLowerCase());
-  return lines.slice(1).map((line) => {
-    const cells = line.split(delimiter);
-    const row = {};
-    headers.forEach((h, i) => {
-      row[h] = (cells[i] ?? '').trim();
-    });
-    return row;
-  });
-}
-
-/** Charge un fichier CSV depuis data/, [] s'il est absent. */
-function loadRows(key) {
-  const cfg = FILES[key];
-  const filePath = path.join(DATA_DIR, cfg.file);
-  if (!fs.existsSync(filePath)) return [];
-  const content = fs.readFileSync(filePath, 'utf-8');
-  return parseCsv(content);
-}
-
-/** Compare une date de ligne (souple sur le format) à une borne YYYY-MM-DD. */
-function parseLoose(dateStr) {
-  if (!dateStr) return null;
-  // Essaie ISO puis JJ/MM/AAAA.
-  const iso = new Date(dateStr);
-  if (!Number.isNaN(iso.getTime())) return iso;
-  const m = dateStr.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
-  if (m) return new Date(`${m[3]}-${m[2]}-${m[1]}`);
-  return null;
-}
-
-function filterByDate(rows, dateField, from, to) {
-  if (!from && !to) return rows;
-  const fromDate = from ? new Date(from) : null;
-  const toDate = to ? new Date(to) : null;
-  return rows.filter((r) => {
-    const d = parseLoose(r[dateField]);
-    if (!d) return true; // date illisible : on ne filtre pas la ligne, on la laisse passer
-    if (fromDate && d < fromDate) return false;
-    if (toDate && d > toDate) return false;
-    return true;
-  });
-}
 
 function sendJson(res, status, body) {
   const payload = JSON.stringify(body);
@@ -92,39 +48,62 @@ function sendJson(res, status, body) {
   res.end(payload);
 }
 
-function handleDataset(key, req, res, url) {
-  const cfg = FILES[key];
+async function handleDataset(key, res, url) {
+  const cfg = DATASETS[key];
   const from = url.searchParams.get('from');
   const to = url.searchParams.get('to');
-  const rows = loadRows(key);
-  const filtered = filterByDate(rows, cfg.dateField, from, to);
-  sendJson(res, 200, {
-    dataset: key,
-    from: from ?? null,
-    to: to ?? null,
-    count: filtered.length,
-    data: filtered,
-  });
+
+  const conditions = [];
+  const params = [];
+  if (from) {
+    params.push(from);
+    conditions.push(`${cfg.dateColumn} >= $${params.length}`);
+  }
+  if (to) {
+    // borne haute inclusive jusqu'à la fin du jour indiqué
+    params.push(`${to} 23:59:59`);
+    conditions.push(`${cfg.dateColumn} <= $${params.length}`);
+  }
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+  const sql = `SELECT ${cfg.columns.join(', ')} FROM ${cfg.table} ${where} ORDER BY ${cfg.dateColumn}`;
+
+  try {
+    const result = await pool.query(sql, params);
+    sendJson(res, 200, {
+      dataset: key,
+      from: from ?? null,
+      to: to ?? null,
+      count: result.rows.length,
+      data: result.rows,
+    });
+  } catch (e) {
+    sendJson(res, 500, { error: `Requête échouée : ${e.message}` });
+  }
 }
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
 
   if (url.pathname === '/health') {
-    return sendJson(res, 200, { status: 'ok', service: 'demo-api-source' });
+    return sendJson(res, 200, { status: 'ok', service: 'demo-api-source', db: 'postgres' });
   }
   if (url.pathname === '/transactions') {
-    return handleDataset('transactions', req, res, url);
+    return void handleDataset('transactions', res, url);
   }
   if (url.pathname === '/reglements') {
-    return handleDataset('reglements', req, res, url);
+    return void handleDataset('reglements', res, url);
   }
   sendJson(res, 404, { error: 'not found', routes: ['/health', '/transactions', '/reglements'] });
 });
 
 server.listen(PORT, () => {
-  console.log(`demo-api-source à l'écoute sur http://localhost:${PORT}`);
+  console.log(`demo-api-source (Postgres) à l'écoute sur http://localhost:${PORT}`);
   console.log(`  GET /transactions?from=YYYY-MM-DD&to=YYYY-MM-DD`);
   console.log(`  GET /reglements?from=YYYY-MM-DD&to=YYYY-MM-DD`);
-  console.log(`Fichiers attendus : ${path.join(DATA_DIR, 'transactions.csv')} / reglements.csv`);
+  console.log(`  DB  : ${DATABASE_URL.replace(/:[^:@]*@/, ':***@')}`);
+});
+
+process.on('SIGINT', async () => {
+  await pool.end();
+  process.exit(0);
 });

@@ -1,12 +1,16 @@
 {
   "name": "demo-api-source",
   "version": "1.0.0",
-  "description": "Mini-serveur de démonstration : sert des transactions/règlements en JSON, avec filtre de date — à utiliser comme source « API externe » dans la plateforme de réconciliation.",
+  "description": "Mini-serveur de démonstration : sert des transactions/règlements en JSON depuis PostgreSQL, avec filtre de date — à utiliser comme source « API externe » dans la plateforme de réconciliation.",
   "private": true,
   "type": "commonjs",
   "main": "server.js",
   "scripts": {
+    "seed": "node seed.js",
     "start": "node server.js"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
   },
   "engines": {
     "node": ">=18"
