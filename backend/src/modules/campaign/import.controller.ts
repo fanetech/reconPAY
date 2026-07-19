@@ -14,7 +14,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Role } from '@prisma/client';
-import { ImportService } from './import.service';
+import { ImportService, ScheduleConfig } from './import.service';
 import { CreateSourceDto, ColumnMapping } from './dto/source.dto';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { Audit } from '../../common/decorators/audit.decorator';
@@ -94,6 +94,33 @@ export class ImportController {
     @Param('sourceId') sourceId: string,
   ) {
     return this.service.importFromConnector(campaignId, sourceId);
+  }
+
+  /**
+   * Planification de l'auto-import (SQL/API) : intervalle de rappel, fenêtre
+   * de dates glissante à injecter dans l'appel, auto-validation.
+   */
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('CAMPAIGN_SCHEDULE_SOURCE', 'DataSource')
+  @Patch('sources/:sourceId/schedule')
+  updateSchedule(
+    @Param('campaignId') campaignId: string,
+    @Param('sourceId') sourceId: string,
+    @Body() schedule: ScheduleConfig,
+  ) {
+    return this.service.updateSchedule(campaignId, sourceId, schedule);
+  }
+
+  /**
+   * Force un cycle d'auto-import immédiat pour les sources planifiées de
+   * cette campagne (sans attendre l'échéance) — pratique pour tester une
+   * planification ou synchroniser à la demande.
+   */
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('CAMPAIGN_RUN_SCHEDULE', 'DataSource')
+  @Post('sources/run-scheduled')
+  runScheduled(@Param('campaignId') campaignId: string) {
+    return this.service.runScheduledImports(campaignId, true);
   }
 
   // Corrige le mapping colonne→champ d'un lot déjà en staging, sans réupload

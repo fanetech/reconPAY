@@ -304,6 +304,10 @@ model DataSource {
   label         String
   config        Json // upload/connexion (credentials chiffrés pour SQL/API)
   columnMapping Json? // mapping colonne source -> champ canevas
+  // Planification (SQL/API uniquement) : { enabled, intervalMinutes,
+  // windowMinutes, autoCommit }. Absent/null = pas d'auto-import.
+  schedule      Json?
+  lastSyncAt    DateTime? // dernier auto-import réussi (pour calculer l'échéance)
   createdAt     DateTime   @default(now())
 
   campaign      Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)

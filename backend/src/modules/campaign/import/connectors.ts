@@ -66,6 +66,7 @@ export async function fetchSql(
 /**
  * Connecteur API générique : GET une URL, extrait le tableau de lignes via un
  * chemin JSON (dot-path, ex. "data.items"), renvoie les lignes brutes.
+ * Un seul appel HTTP par import — aucune pagination automatique.
  */
 export interface ApiConfig {
   url: string;
@@ -73,19 +74,50 @@ export interface ApiConfig {
   apiKeyHeader?: string;
   apiKey?: string;
   dataPath?: string; // chemin vers le tableau dans la réponse JSON
+  // Fenêtre de dates glissante (optionnelle) : si dateFromParam/dateToParam
+  // sont renseignés, fetchApi ajoute ces paramètres de requête avec les
+  // bornes calculées par le service appelant (cf. computeWindow ci-dessous).
+  dateFromParam?: string; // nom du paramètre de requête pour la borne basse (ex. "from")
+  dateToParam?: string; // nom du paramètre de requête pour la borne haute (ex. "to")
+}
+
+/** Fenêtre de dates ISO (YYYY-MM-DD) déjà résolue, à injecter dans l'appel. */
+export interface DateWindow {
+  from: string;
+  to: string;
+}
+
+/**
+ * Calcule une fenêtre glissante [maintenant - windowMinutes ; maintenant],
+ * au format YYYY-MM-DD (suffisant pour les APIs filtrant par jour).
+ */
+export function computeWindow(windowMinutes: number): DateWindow {
+  const to = new Date();
+  const from = new Date(to.getTime() - windowMinutes * 60_000);
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  return { from: iso(from), to: iso(to) };
 }
 
 export async function fetchApi(
   config: ApiConfig,
+  window?: DateWindow,
 ): Promise<{ headers: string[]; rows: RawRow[] }> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (config.apiKeyHeader && config.apiKey) {
     headers[config.apiKeyHeader] = config.apiKey;
   }
 
+  let url = config.url;
+  if (window && (config.dateFromParam || config.dateToParam)) {
+    const u = new URL(url);
+    if (config.dateFromParam) u.searchParams.set(config.dateFromParam, window.from);
+    if (config.dateToParam) u.searchParams.set(config.dateToParam, window.to);
+    url = u.toString();
+  }
+
   let res: Response;
   try {
-    res = await fetch(config.url, {
+    res = await fetch(url, {
       method: config.method ?? 'GET',
       headers,
       signal: AbortSignal.timeout(10000),

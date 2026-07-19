@@ -12,6 +12,7 @@ import {
   Wand2,
   History,
   Trash2,
+  Clock,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -42,11 +43,20 @@ import {
 } from '@/components/ui/table';
 import { formatDate, formatFcfa } from '@/lib/format';
 
+interface ScheduleConfig {
+  enabled?: boolean;
+  intervalMinutes?: number;
+  windowMinutes?: number;
+  autoCommit?: boolean;
+}
+
 interface Source {
   id: string;
   kind: string;
   side: 'LEFT' | 'RIGHT';
   label: string;
+  schedule?: ScheduleConfig | null;
+  lastSyncAt?: string | null;
 }
 
 interface ColumnMapping {
@@ -175,7 +185,14 @@ function AddSourceDialog({
   const [form, setForm] = useState({ label: '', kind: 'CSV', side: 'LEFT' });
   // Config SQL / API
   const [sql, setSql] = useState({ host: '', port: '5432', database: '', user: '', password: '', query: '' });
-  const [api, setApi] = useState({ url: '', apiKeyHeader: '', apiKey: '', dataPath: '' });
+  const [api, setApi] = useState({
+    url: '',
+    apiKeyHeader: '',
+    apiKey: '',
+    dataPath: '',
+    dateFromParam: '',
+    dateToParam: '',
+  });
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
@@ -278,6 +295,15 @@ function AddSourceDialog({
                 <Input placeholder="Clé API" value={api.apiKey} onChange={(e) => setApi({ ...api, apiKey: e.target.value })} />
               </div>
               <Input placeholder="Chemin JSON vers le tableau (ex. data.items)" value={api.dataPath} onChange={(e) => setApi({ ...api, dataPath: e.target.value })} />
+              <p className="text-xs text-muted-foreground">
+                Fenêtre de dates (optionnel) : noms des paramètres de requête
+                pour la borne basse/haute, injectés automatiquement par
+                l’auto-import planifié (un seul appel, ex. <code>from</code>/<code>to</code>).
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <Input placeholder="Paramètre date début (ex. from)" value={api.dateFromParam} onChange={(e) => setApi({ ...api, dateFromParam: e.target.value })} />
+                <Input placeholder="Paramètre date fin (ex. to)" value={api.dateToParam} onChange={(e) => setApi({ ...api, dateToParam: e.target.value })} />
+              </div>
             </div>
           )}
 
@@ -319,6 +345,31 @@ function SourceCard({
   // Lot rouvert depuis l'historique : il faut ré-appliquer le mapping (qui le
   // remet en STAGED) avant de pouvoir re-valider le chargement.
   const [needsRemap, setNeedsRemap] = useState(false);
+  const [schedule, setSchedule] = useState<ScheduleConfig>(source.schedule ?? {});
+  const [scheduleBusy, setScheduleBusy] = useState(false);
+  const [scheduleMsg, setScheduleMsg] = useState<string | null>(null);
+
+  async function saveSchedule() {
+    setScheduleBusy(true);
+    setScheduleMsg(null);
+    try {
+      const res = await fetch(
+        `/api/backend/campaigns/${campaignId}/sources/${source.id}/schedule`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(schedule),
+        },
+      );
+      if (!res.ok) throw new Error();
+      setScheduleMsg('Planification enregistrée.');
+      onChanged();
+    } catch {
+      setScheduleMsg('Échec de l’enregistrement.');
+    } finally {
+      setScheduleBusy(false);
+    }
+  }
 
   async function loadHistory() {
     const res = await fetch(
@@ -559,14 +610,95 @@ function SourceCard({
             </Button>
           </div>
         ) : (
-          <div className="flex items-center gap-3">
-            <span className="text-sm text-muted-foreground">
-              Source {source.kind} configurée. Lancez l’import pour récupérer les données.
-            </span>
-            <Button onClick={importConnector} disabled={busy} variant="secondary">
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <UploadCloud className="h-4 w-4" />}
-              Importer
-            </Button>
+          <div className="space-y-3">
+            <div className="flex items-center gap-3">
+              <span className="text-sm text-muted-foreground">
+                Source {source.kind} configurée. Lancez l’import pour récupérer les données.
+              </span>
+              <Button onClick={importConnector} disabled={busy} variant="secondary">
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <UploadCloud className="h-4 w-4" />}
+                Importer
+              </Button>
+            </div>
+
+            <div className="space-y-2 rounded-md border p-3">
+              <div className="flex items-center gap-1.5 text-sm font-medium">
+                <Clock className="h-3.5 w-3.5" /> Auto-import planifié
+              </div>
+              <Toggle
+                checked={schedule.enabled ?? false}
+                onChange={(v) => setSchedule((s) => ({ ...s, enabled: v }))}
+                label="Activer"
+              />
+              {schedule.enabled && (
+                <>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <Field label="Intervalle de rappel (minutes)">
+                      <Input
+                        type="number"
+                        min={1}
+                        value={schedule.intervalMinutes ?? ''}
+                        onChange={(e) =>
+                          setSchedule((s) => ({
+                            ...s,
+                            intervalMinutes: Number(e.target.value) || undefined,
+                          }))
+                        }
+                        placeholder="ex. 15"
+                      />
+                    </Field>
+                    {source.kind === 'API' && (
+                      <Field label="Fenêtre de dates glissante (minutes)">
+                        <Input
+                          type="number"
+                          min={1}
+                          value={schedule.windowMinutes ?? ''}
+                          onChange={(e) =>
+                            setSchedule((s) => ({
+                              ...s,
+                              windowMinutes: Number(e.target.value) || undefined,
+                            }))
+                          }
+                          placeholder="ex. 1440 (24h)"
+                        />
+                      </Field>
+                    )}
+                  </div>
+                  <Toggle
+                    checked={schedule.autoCommit ?? false}
+                    onChange={(v) => setSchedule((s) => ({ ...s, autoCommit: v }))}
+                    label="Valider automatiquement si 0 erreur"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Un seul appel par cycle (pas de pagination). Sans
+                    auto-validation, chaque cycle charge en attente et un
+                    humain valide dans l’historique.
+                    {source.lastSyncAt && (
+                      <> Dernier auto-import : {formatDate(source.lastSyncAt)}.</>
+                    )}
+                  </p>
+                </>
+              )}
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={saveSchedule}
+                  disabled={scheduleBusy}
+                >
+                  {scheduleBusy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Clock className="h-3.5 w-3.5" />
+                  )}
+                  Enregistrer la planification
+                </Button>
+                {scheduleMsg && (
+                  <span className="text-xs text-muted-foreground">{scheduleMsg}</span>
+                )}
+              </div>
+            </div>
           </div>
         )}
 
@@ -770,5 +902,48 @@ function SourceCard({
         )}
       </CardContent>
     </Card>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-1">
+      <Label className="text-xs text-muted-foreground">{label}</Label>
+      {children}
+    </div>
+  );
+}
+
+/** Interrupteur (toggle) accessible, sans dépendance externe. */
+function Toggle({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="flex items-center gap-2 text-sm hover:text-foreground"
+    >
+      <span
+        className={`flex h-5 w-9 shrink-0 items-center rounded-full px-0.5 transition-colors ${
+          checked ? 'bg-primary' : 'bg-muted-foreground/30'
+        }`}
+      >
+        <span
+          className={`h-4 w-4 rounded-full bg-background shadow transition-transform ${
+            checked ? 'translate-x-4' : 'translate-x-0'
+          }`}
+        />
+      </span>
+      {label}
+    </button>
   );
 }

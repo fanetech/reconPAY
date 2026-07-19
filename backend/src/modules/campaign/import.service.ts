@@ -1,8 +1,10 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import {
   ImportStatus,
   LedgerSide,
@@ -20,11 +22,24 @@ import {
 } from './import/normalize';
 import {
   ApiConfig,
+  computeWindow,
   fetchApi,
   fetchSql,
   SqlConfig,
 } from './import/connectors';
 import { MatchingRules } from './rules/default-rules';
+
+/**
+ * Planification de l'auto-import d'une source SQL/API. `windowMinutes` cadre
+ * la fenêtre de dates glissante injectée dans l'appel API (from/to) — sans
+ * elle, l'appel se fait sans filtre de date (un seul appel, tout le jeu).
+ */
+export interface ScheduleConfig {
+  enabled?: boolean;
+  intervalMinutes?: number; // fréquence de rappel automatique
+  windowMinutes?: number; // taille de la fenêtre de dates glissante (API)
+  autoCommit?: boolean; // valider automatiquement si 0 erreur
+}
 
 /** Au-delà, on ne conserve plus les lignes brutes dans `report` (taille JSON). */
 const MAX_RAWROWS_STORED = 20_000;
@@ -65,6 +80,8 @@ function withDefaultKeyMapping(
 
 @Injectable()
 export class ImportService {
+  private readonly logger = new Logger(ImportService.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   async createSource(campaignId: string, dto: CreateSourceDto) {
@@ -222,7 +239,9 @@ export class ImportService {
 
   /**
    * Import depuis une source SQL ou API : fetch les lignes via le connecteur
-   * (config de la source) puis staging vers le canevas.
+   * (config de la source) puis staging vers le canevas. Pour l'API, si la
+   * source a une planification avec fenêtre de dates, elle est calculée et
+   * injectée dans l'appel (un seul appel HTTP, pas de pagination).
    */
   async importFromConnector(campaignId: string, sourceId: string) {
     const campaign = await this.getCampaign(campaignId);
@@ -236,13 +255,111 @@ export class ImportService {
     if (source.kind === SourceKind.SQL) {
       result = await fetchSql(config as unknown as SqlConfig);
     } else if (source.kind === SourceKind.API) {
-      result = await fetchApi(config as unknown as ApiConfig);
+      const schedule = (source.schedule ?? {}) as ScheduleConfig;
+      const window = schedule.windowMinutes
+        ? computeWindow(schedule.windowMinutes)
+        : undefined;
+      result = await fetchApi(config as unknown as ApiConfig, window);
     } else {
       throw new BadRequestException(
         'Cette source nécessite un upload de fichier (utilisez /upload).',
       );
     }
     return this.stage(campaign, source, result.headers, result.rows);
+  }
+
+  /** Planification de l'auto-import d'une source SQL/API (ADMIN/ANALYST/SUPERVISOR). */
+  async updateSchedule(
+    campaignId: string,
+    sourceId: string,
+    schedule: ScheduleConfig,
+  ) {
+    const source = await this.prisma.dataSource.findFirst({
+      where: { id: sourceId, campaignId },
+    });
+    if (!source) throw new NotFoundException('Source introuvable.');
+    if (source.kind !== SourceKind.SQL && source.kind !== SourceKind.API) {
+      throw new BadRequestException(
+        'La planification ne concerne que les sources SQL/API.',
+      );
+    }
+    return this.prisma.dataSource.update({
+      where: { id: sourceId },
+      data: { schedule: schedule as unknown as Prisma.InputJsonValue },
+    });
+  }
+
+  /**
+   * Auto-import planifié : parcourt les sources SQL/API dont la planification
+   * est active et l'échéance dépassée (lastSyncAt + intervalMinutes), importe
+   * chacune, et committe automatiquement si `autoCommit` et 0 erreur. Sinon
+   * le lot reste en STAGED, à valider manuellement.
+   */
+  async runScheduledImports(
+    campaignId?: string,
+    force = false,
+  ): Promise<{ processed: number; committed: number }> {
+    const sources = await this.prisma.dataSource.findMany({
+      where: {
+        kind: { in: [SourceKind.SQL, SourceKind.API] },
+        ...(campaignId ? { campaignId } : {}),
+      },
+    });
+    let processed = 0;
+    let committed = 0;
+    const now = Date.now();
+
+    for (const source of sources) {
+      const schedule = (source.schedule ?? {}) as ScheduleConfig;
+      if (!schedule.enabled || !schedule.intervalMinutes) continue;
+      const due =
+        force ||
+        !source.lastSyncAt ||
+        now - source.lastSyncAt.getTime() >= schedule.intervalMinutes * 60_000;
+      if (!due) continue;
+
+      try {
+        const result = await this.importFromConnector(
+          source.campaignId,
+          source.id,
+        );
+        processed++;
+        await this.prisma.dataSource.update({
+          where: { id: source.id },
+          data: { lastSyncAt: new Date() },
+        });
+        if (schedule.autoCommit && result.errorCount === 0 && result.staged > 0) {
+          await this.commit(source.campaignId, result.batchId);
+          committed++;
+        }
+      } catch (e) {
+        this.logger.warn(
+          `Auto-import échoué pour la source ${source.id}: ${e instanceof Error ? e.message : e}`,
+        );
+      }
+    }
+    return { processed, committed };
+  }
+
+  /**
+   * Vérifie toutes les minutes quelles sources planifiées sont dues (la
+   * granularité minimale d'intervalle est donc la minute). Chaque source gère
+   * sa propre échéance via lastSyncAt + intervalMinutes.
+   */
+  @Cron(CronExpression.EVERY_MINUTE)
+  async scheduledImportsCron(): Promise<void> {
+    try {
+      const { processed, committed } = await this.runScheduledImports();
+      if (processed > 0) {
+        this.logger.log(
+          `Auto-import planifié : ${processed} source(s) traitée(s), ${committed} validée(s) automatiquement.`,
+        );
+      }
+    } catch (e) {
+      this.logger.error(
+        `Échec du cycle d'auto-import: ${e instanceof Error ? e.message : e}`,
+      );
+    }
   }
 
   /** Normalise + persiste en staging (commun upload/connecteur). */

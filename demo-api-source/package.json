@@ -1,0 +1,14 @@
+{
+  "name": "demo-api-source",
+  "version": "1.0.0",
+  "description": "Mini-serveur de démonstration : sert des transactions/règlements en JSON, avec filtre de date — à utiliser comme source « API externe » dans la plateforme de réconciliation.",
+  "private": true,
+  "type": "commonjs",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
