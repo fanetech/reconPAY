@@ -189,6 +189,7 @@ function AddSourceDialog({
   const [sql, setSql] = useState({ host: '', port: '5432', database: '', user: '', password: '', query: '' });
   const [api, setApi] = useState({
     url: '',
+    method: 'GET',
     apiKeyHeader: '',
     apiKey: '',
     dataPath: '',
@@ -291,7 +292,18 @@ function AddSourceDialog({
 
           {form.kind === 'API' && (
             <div className="space-y-2 rounded-md border p-3">
-              <Input placeholder="URL (https://…)" value={api.url} onChange={(e) => setApi({ ...api, url: e.target.value })} />
+              <div className="grid grid-cols-[100px_1fr] gap-2">
+                <Select value={api.method} onValueChange={(v) => setApi({ ...api, method: v })}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="GET">GET</SelectItem>
+                    <SelectItem value="POST">POST</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Input placeholder="URL (https://…)" value={api.url} onChange={(e) => setApi({ ...api, url: e.target.value })} />
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <Input placeholder="En-tête clé (ex. X-API-Key)" value={api.apiKeyHeader} onChange={(e) => setApi({ ...api, apiKeyHeader: e.target.value })} />
                 <Input placeholder="Clé API" value={api.apiKey} onChange={(e) => setApi({ ...api, apiKey: e.target.value })} />
@@ -350,6 +362,7 @@ function EditSourceDialog({
   });
   const [api, setApi] = useState({
     url: String(cfg.url ?? ''),
+    method: String(cfg.method ?? 'GET'),
     apiKeyHeader: String(cfg.apiKeyHeader ?? ''),
     apiKey: '',
     dataPath: String(cfg.dataPath ?? ''),
@@ -369,6 +382,7 @@ function EditSourceDialog({
     });
     setApi({
       url: String(cfg.url ?? ''),
+      method: String(cfg.method ?? 'GET'),
       apiKeyHeader: String(cfg.apiKeyHeader ?? ''),
       apiKey: '',
       dataPath: String(cfg.dataPath ?? ''),
@@ -510,7 +524,18 @@ function EditSourceDialog({
 
           {form.kind === 'API' && (
             <div className="space-y-2 rounded-md border p-3">
-              <Input placeholder="URL (https://…)" value={api.url} onChange={(e) => setApi({ ...api, url: e.target.value })} />
+              <div className="grid grid-cols-[100px_1fr] gap-2">
+                <Select value={api.method} onValueChange={(v) => setApi({ ...api, method: v })}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="GET">GET</SelectItem>
+                    <SelectItem value="POST">POST</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Input placeholder="URL (https://…)" value={api.url} onChange={(e) => setApi({ ...api, url: e.target.value })} />
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <Input placeholder="En-tête clé (ex. X-API-Key)" value={api.apiKeyHeader} onChange={(e) => setApi({ ...api, apiKeyHeader: e.target.value })} />
                 <Input placeholder="Clé API (laisser vide = inchangée)" value={api.apiKey} onChange={(e) => setApi({ ...api, apiKey: e.target.value })} />
