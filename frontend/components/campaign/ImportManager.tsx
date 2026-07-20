@@ -76,6 +76,7 @@ interface UploadResult {
   staged: number;
   totalRows: number;
   errorCount: number;
+  skippedDuplicates?: number;
   errors: Array<{ line: number; reason: string }>;
   headers?: string[];
   mapping?: ColumnMapping;
@@ -988,6 +989,11 @@ function SourceCard({
               <Badge variant="success">{result.staged} en attente</Badge>
               {result.errorCount > 0 && (
                 <Badge variant="warning">{result.errorCount} invalides</Badge>
+              )}
+              {!!result.skippedDuplicates && (
+                <Badge variant="muted">
+                  {result.skippedDuplicates} déjà chargées (ignorées)
+                </Badge>
               )}
               <Badge variant="muted">{result.totalRows} lignes lues</Badge>
             </div>

@@ -18,6 +18,7 @@ import {
   guessMapping,
   normalizeRows,
   parseRows,
+  NormalizedEntry,
   RawRow,
 } from './import/normalize';
 import {
@@ -430,7 +431,32 @@ export class ImportService {
       withDefaultKeyMapping(guessMapping(headers), headers, keyColumns);
 
     const stripPrefixes = rules?.stripPrefixes ?? [];
-    const { valid, errors } = normalizeRows(rows, mapping, stripPrefixes, keyColumns);
+    const { valid: normalized, errors } = normalizeRows(rows, mapping, stripPrefixes, keyColumns);
+
+    // Idempotence (RG-08/ENF-08) : une référence déjà chargée pour cette
+    // source (tout lot confondu, quel que soit son statut) n'est pas
+    // réinsérée — sinon un ré-upload ou un cycle d'auto-import qui revoit les
+    // mêmes lignes (fenêtre glissante chevauchante) les dupliquerait dans le
+    // registre à chaque passage.
+    const existingRefs = new Set(
+      (
+        await this.prisma.ledgerEntry.findMany({
+          where: { sourceId: source.id },
+          select: { externalRef: true },
+        })
+      ).map((e) => e.externalRef),
+    );
+    const seenInBatch = new Set<string>();
+    const valid: NormalizedEntry[] = [];
+    let skippedDuplicates = 0;
+    for (const e of normalized) {
+      if (existingRefs.has(e.externalRef) || seenInBatch.has(e.externalRef)) {
+        skippedDuplicates++;
+        continue;
+      }
+      seenInBatch.add(e.externalRef);
+      valid.push(e);
+    }
 
     await this.prisma.dataSource.update({
       where: { id: source.id },
@@ -448,6 +474,7 @@ export class ImportService {
           headers,
           mapping: mapping as unknown as Prisma.InputJsonValue,
           inserted: valid.length,
+          skippedDuplicates,
           errors: errors.slice(0, 50),
           // Lignes brutes conservées pour permettre de corriger le mapping
           // (remap) même si le mapping deviné n'a validé aucune ligne. Bornée
@@ -489,6 +516,7 @@ export class ImportService {
       mapping,
       totalRows: rows.length,
       staged: valid.length,
+      skippedDuplicates,
       errorCount: errors.length,
       errors: errors.slice(0, 50),
     };
@@ -538,7 +566,30 @@ export class ImportService {
     const rules = campaign.rules as unknown as MatchingRules;
     const stripPrefixes = rules?.stripPrefixes ?? [];
     const keyColumns = matchingKeyColumnsFor(rules, source.side);
-    const { valid, errors } = normalizeRows(rows, mapping, stripPrefixes, keyColumns);
+    const { valid: normalized, errors } = normalizeRows(rows, mapping, stripPrefixes, keyColumns);
+
+    // Idempotence (RG-08/ENF-08) : exclut les références déjà présentes pour
+    // cette source DANS UN AUTRE LOT (le lot courant est de toute façon
+    // remplacé plus bas — ses propres lignes ne comptent pas comme doublon).
+    const existingRefs = new Set(
+      (
+        await this.prisma.ledgerEntry.findMany({
+          where: { sourceId: source.id, importBatchId: { not: batchId } },
+          select: { externalRef: true },
+        })
+      ).map((e) => e.externalRef),
+    );
+    const seenInBatch = new Set<string>();
+    const valid: NormalizedEntry[] = [];
+    let skippedDuplicates = 0;
+    for (const e of normalized) {
+      if (existingRefs.has(e.externalRef) || seenInBatch.has(e.externalRef)) {
+        skippedDuplicates++;
+        continue;
+      }
+      seenInBatch.add(e.externalRef);
+      valid.push(e);
+    }
 
     // Lignes actuelles du lot (à remplacer) + leurs contreparties appariées
     // dans d'autres lots : ces contreparties doivent être « dé-rapprochées »
@@ -613,6 +664,7 @@ export class ImportService {
             headers,
             mapping: mapping as unknown as Prisma.InputJsonValue,
             inserted: valid.length,
+            skippedDuplicates,
             errors: errors.slice(0, 50),
             rawRows: rows.length <= MAX_RAWROWS_STORED ? rows : undefined,
           } as Prisma.InputJsonValue,
@@ -648,6 +700,7 @@ export class ImportService {
       mapping,
       totalRows: rows.length,
       staged: valid.length,
+      skippedDuplicates,
       errorCount: errors.length,
       errors: errors.slice(0, 50),
     };
