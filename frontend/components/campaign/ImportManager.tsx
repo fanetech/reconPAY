@@ -13,6 +13,7 @@ import {
   History,
   Trash2,
   Clock,
+  Pencil,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -57,6 +58,7 @@ interface Source {
   label: string;
   schedule?: ScheduleConfig | null;
   lastSyncAt?: string | null;
+  config?: Record<string, unknown> | null;
 }
 
 interface ColumnMapping {
@@ -316,6 +318,226 @@ function AddSourceDialog({
   );
 }
 
+/**
+ * Modification d'une source existante : réutilise les mêmes champs que la
+ * création. Côté/type ne sont modifiables que si la source n'a encore aucune
+ * ligne chargée (le backend refuse sinon avec un message explicite) — pour
+ * une source déjà utilisée, seuls libellé et config de connexion changent.
+ */
+function EditSourceDialog({
+  campaignId,
+  source,
+  locked,
+  onUpdated,
+}: {
+  campaignId: string;
+  source: Source;
+  locked: boolean;
+  onUpdated: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const cfg = (source.config ?? {}) as Record<string, unknown>;
+  const [form, setForm] = useState({ label: source.label, kind: source.kind, side: source.side });
+  const [sql, setSql] = useState({
+    host: String(cfg.host ?? ''),
+    port: String(cfg.port ?? '5432'),
+    database: String(cfg.database ?? ''),
+    user: String(cfg.user ?? ''),
+    password: '',
+    query: String(cfg.query ?? ''),
+  });
+  const [api, setApi] = useState({
+    url: String(cfg.url ?? ''),
+    apiKeyHeader: String(cfg.apiKeyHeader ?? ''),
+    apiKey: '',
+    dataPath: String(cfg.dataPath ?? ''),
+    dateFromParam: String(cfg.dateFromParam ?? ''),
+    dateToParam: String(cfg.dateToParam ?? ''),
+  });
+
+  function resetFromSource() {
+    setForm({ label: source.label, kind: source.kind, side: source.side });
+    setSql({
+      host: String(cfg.host ?? ''),
+      port: String(cfg.port ?? '5432'),
+      database: String(cfg.database ?? ''),
+      user: String(cfg.user ?? ''),
+      password: '',
+      query: String(cfg.query ?? ''),
+    });
+    setApi({
+      url: String(cfg.url ?? ''),
+      apiKeyHeader: String(cfg.apiKeyHeader ?? ''),
+      apiKey: '',
+      dataPath: String(cfg.dataPath ?? ''),
+      dateFromParam: String(cfg.dateFromParam ?? ''),
+      dateToParam: String(cfg.dateToParam ?? ''),
+    });
+    setError(null);
+  }
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const body: Record<string, unknown> = { label: form.label };
+      if (!locked) {
+        body.kind = form.kind;
+        body.side = form.side;
+      }
+      if (form.kind === 'SQL') {
+        const config = { ...sql, port: Number(sql.port) || 5432 };
+        if (!config.password) delete (config as Record<string, unknown>).password;
+        body.config = config;
+      }
+      if (form.kind === 'API') {
+        const config: Record<string, unknown> = { ...api };
+        if (!config.apiKey) delete config.apiKey;
+        body.config = config;
+      }
+      const res = await fetch(
+        `/api/backend/campaigns/${campaignId}/sources/${source.id}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        },
+      );
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.message ?? 'Échec de la modification');
+      setOpen(false);
+      onUpdated();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Erreur');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (o) resetFromSource();
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button size="sm" variant="ghost">
+          <Pencil className="h-3.5 w-3.5" /> Modifier
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Modifier la source</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={save} className="space-y-4">
+          <div className="space-y-1.5">
+            <Label>Libellé</Label>
+            <Input
+              value={form.label}
+              onChange={(e) => setForm({ ...form, label: e.target.value })}
+              required
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label>Côté</Label>
+              <Select
+                value={form.side}
+                onValueChange={(v) => setForm({ ...form, side: v as 'LEFT' | 'RIGHT' })}
+                disabled={locked}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="LEFT">Gauche (transactions)</SelectItem>
+                  <SelectItem value="RIGHT">Droite (règlements)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Type de source</Label>
+              <Select
+                value={form.kind}
+                onValueChange={(v) => setForm({ ...form, kind: v })}
+                disabled={locked}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="CSV">CSV (fichier)</SelectItem>
+                  <SelectItem value="EXCEL">Excel (fichier)</SelectItem>
+                  <SelectItem value="SQL">Base SQL externe</SelectItem>
+                  <SelectItem value="API">API externe</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          {locked && (
+            <p className="text-xs text-muted-foreground">
+              Côté et type verrouillés : des lignes sont déjà chargées pour
+              cette source. Supprimez-la (ou créez-en une nouvelle) pour
+              changer ce paramètre.
+            </p>
+          )}
+
+          {form.kind === 'SQL' && (
+            <div className="space-y-2 rounded-md border p-3">
+              <p className="text-xs text-muted-foreground">
+                Connexion en lecture seule. Seules les requêtes SELECT sont autorisées.
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <Input placeholder="Hôte" value={sql.host} onChange={(e) => setSql({ ...sql, host: e.target.value })} />
+                <Input placeholder="Port" value={sql.port} onChange={(e) => setSql({ ...sql, port: e.target.value })} />
+                <Input placeholder="Base" value={sql.database} onChange={(e) => setSql({ ...sql, database: e.target.value })} />
+                <Input placeholder="Utilisateur" value={sql.user} onChange={(e) => setSql({ ...sql, user: e.target.value })} />
+                <Input placeholder="Mot de passe (laisser vide = inchangé)" type="password" value={sql.password} onChange={(e) => setSql({ ...sql, password: e.target.value })} className="col-span-2" />
+              </div>
+              <textarea
+                placeholder="SELECT ref, montant, date_valeur, ... FROM ..."
+                value={sql.query}
+                onChange={(e) => setSql({ ...sql, query: e.target.value })}
+                className="h-20 w-full rounded-md border border-input bg-background p-2 font-mono text-xs"
+              />
+            </div>
+          )}
+
+          {form.kind === 'API' && (
+            <div className="space-y-2 rounded-md border p-3">
+              <Input placeholder="URL (https://…)" value={api.url} onChange={(e) => setApi({ ...api, url: e.target.value })} />
+              <div className="grid grid-cols-2 gap-2">
+                <Input placeholder="En-tête clé (ex. X-API-Key)" value={api.apiKeyHeader} onChange={(e) => setApi({ ...api, apiKeyHeader: e.target.value })} />
+                <Input placeholder="Clé API (laisser vide = inchangée)" value={api.apiKey} onChange={(e) => setApi({ ...api, apiKey: e.target.value })} />
+              </div>
+              <Input placeholder="Chemin JSON vers le tableau (ex. data.items)" value={api.dataPath} onChange={(e) => setApi({ ...api, dataPath: e.target.value })} />
+              <div className="grid grid-cols-2 gap-2">
+                <Input placeholder="Paramètre date début (ex. from)" value={api.dateFromParam} onChange={(e) => setApi({ ...api, dateFromParam: e.target.value })} />
+                <Input placeholder="Paramètre date fin (ex. to)" value={api.dateToParam} onChange={(e) => setApi({ ...api, dateToParam: e.target.value })} />
+              </div>
+            </div>
+          )}
+
+          {error && (
+            <div className="flex items-center gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              <AlertCircle className="h-4 w-4" /> {error}
+            </div>
+          )}
+
+          <Button type="submit" className="w-full" disabled={busy}>
+            {busy && <Loader2 className="h-4 w-4 animate-spin" />} Enregistrer
+          </Button>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function SourceCard({
   campaignId,
   source,
@@ -497,6 +719,11 @@ function SourceCard({
   }
 
   const isFile = source.kind === 'CSV' || source.kind === 'EXCEL';
+  // Proxy client : verrouille côté/type dès qu'un lot committé a inséré des
+  // lignes. Le backend est l'autorité finale (recompte les LedgerEntry).
+  const hasLoadedData = history.some(
+    (h) => h.status === 'COMMITTED' && h.inserted > 0,
+  );
 
   async function commit() {
     if (!result) return;
@@ -550,6 +777,16 @@ function SourceCard({
             </Badge>
             <Badge variant="muted">{source.kind}</Badge>
           </CardTitle>
+          <div className="flex items-center gap-2">
+          <EditSourceDialog
+            campaignId={campaignId}
+            source={source}
+            locked={hasLoadedData}
+            onUpdated={() => {
+              onChanged();
+              void loadHistory();
+            }}
+          />
           {canDelete &&
             (confirmDelete ? (
               <div className="flex items-center gap-2">
@@ -589,6 +826,7 @@ function SourceCard({
                 <Trash2 className="h-3.5 w-3.5" /> Supprimer
               </Button>
             ))}
+          </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">

@@ -15,7 +15,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Role } from '@prisma/client';
 import { ImportService, ScheduleConfig } from './import.service';
-import { CreateSourceDto, ColumnMapping } from './dto/source.dto';
+import { CreateSourceDto, UpdateSourceDto, ColumnMapping } from './dto/source.dto';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { Audit } from '../../common/decorators/audit.decorator';
 import { CampaignOwnershipGuard } from '../../common/guards/campaign-ownership.guard';
@@ -61,6 +61,22 @@ export class ImportController {
     @Body() dto: CreateSourceDto,
   ) {
     return this.service.createSource(campaignId, dto);
+  }
+
+  /**
+   * Modification d'une source existante (libellé, config de connexion,
+   * mapping). Côté/type modifiables uniquement si aucune ligne n'est encore
+   * chargée (garde appliquée dans ImportService.updateSource).
+   */
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('CAMPAIGN_UPDATE_SOURCE', 'DataSource')
+  @Patch('sources/:sourceId')
+  updateSource(
+    @Param('campaignId') campaignId: string,
+    @Param('sourceId') sourceId: string,
+    @Body() dto: UpdateSourceDto,
+  ) {
+    return this.service.updateSource(campaignId, sourceId, dto);
   }
 
   @Roles(Role.ANALYST, Role.SUPERVISOR)

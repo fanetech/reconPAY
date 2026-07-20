@@ -13,7 +13,7 @@ import {
   SourceKind,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { CreateSourceDto, ColumnMapping } from './dto/source.dto';
+import { CreateSourceDto, UpdateSourceDto, ColumnMapping } from './dto/source.dto';
 import {
   guessMapping,
   normalizeRows,
@@ -94,6 +94,48 @@ export class ImportService {
         label: dto.label,
         columnMapping: (dto.columnMapping ?? {}) as Prisma.InputJsonValue,
         config: (dto.config ?? {}) as Prisma.InputJsonValue,
+      },
+    });
+  }
+
+  /**
+   * Modifie une source existante : libellé, config de connexion (URL API,
+   * requête SQL, credentials...) et mapping toujours autorisés — ils ne
+   * s'appliquent qu'au PROCHAIN import, les lignes déjà chargées ne changent
+   * pas rétroactivement. `side`/`kind` (structurants) ne sont acceptés que si
+   * la source n'a encore AUCUNE ligne en base : les changer après coup
+   * laisserait des LedgerEntry avec un side/kind qui ne correspond plus à la
+   * source, une incohérence pour le rapprochement.
+   */
+  async updateSource(campaignId: string, sourceId: string, dto: UpdateSourceDto) {
+    const source = await this.prisma.dataSource.findFirst({
+      where: { id: sourceId, campaignId },
+    });
+    if (!source) throw new NotFoundException('Source introuvable.');
+
+    if (dto.side !== undefined || dto.kind !== undefined) {
+      const hasEntries = await this.prisma.ledgerEntry.count({
+        where: { sourceId },
+      });
+      if (hasEntries > 0) {
+        throw new BadRequestException(
+          'Le côté et le type ne sont modifiables que sur une source sans données chargées. Supprimez les lignes existantes (ou créez une nouvelle source) pour changer ce paramètre.',
+        );
+      }
+    }
+
+    return this.prisma.dataSource.update({
+      where: { id: sourceId },
+      data: {
+        ...(dto.label !== undefined ? { label: dto.label } : {}),
+        ...(dto.kind !== undefined ? { kind: dto.kind } : {}),
+        ...(dto.side !== undefined ? { side: dto.side } : {}),
+        ...(dto.columnMapping !== undefined
+          ? { columnMapping: dto.columnMapping as Prisma.InputJsonValue }
+          : {}),
+        ...(dto.config !== undefined
+          ? { config: dto.config as Prisma.InputJsonValue }
+          : {}),
       },
     });
   }

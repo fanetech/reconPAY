@@ -44,6 +44,34 @@ export class CreateSourceDto {
   config?: Record<string, unknown>;
 }
 
+/**
+ * Modification d'une source existante. `side`/`kind` ne sont acceptés que si
+ * la source n'a encore aucune ligne chargée (cf. ImportService.updateSource)
+ * — au-delà, ils créeraient une incohérence avec le registre déjà constitué.
+ */
+export class UpdateSourceDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  label?: string;
+
+  @IsOptional()
+  @IsEnum(SourceKind)
+  kind?: SourceKind;
+
+  @IsOptional()
+  @IsEnum(LedgerSide)
+  side?: LedgerSide;
+
+  @IsOptional()
+  @IsObject()
+  columnMapping?: ColumnMapping;
+
+  @IsOptional()
+  @IsObject()
+  config?: Record<string, unknown>;
+}
+
 export class CommitBatchDto {
   @IsDefined()
   @IsString()
