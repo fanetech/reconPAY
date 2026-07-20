@@ -138,6 +138,11 @@ export function ImportManager({
 
   useEffect(() => {
     void loadSources();
+    // Rafraîchissement périodique : l'auto-import planifié (cron backend)
+    // met à jour lastSyncAt sans action utilisateur — sans ce polling, la
+    // date affichée resterait figée jusqu'à un rechargement manuel.
+    const interval = setInterval(() => void loadSources(), 15000);
+    return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [campaignId]);
 
@@ -628,6 +633,11 @@ function SourceCard({
 
   useEffect(() => {
     void loadHistory();
+    // Rafraîchissement périodique : l'auto-import planifié (cron backend)
+    // peut créer un nouveau lot sans action de l'utilisateur sur cette page —
+    // sans ce polling, il ne serait visible qu'après un rechargement manuel.
+    const interval = setInterval(() => void loadHistory(), 15000);
+    return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source.id]);
 
