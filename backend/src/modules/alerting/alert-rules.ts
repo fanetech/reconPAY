@@ -30,6 +30,27 @@ export const ALERT_RULES_CONFIG_KEY = 'alerting.rules';
 export const ALERT_RULES_DESCRIPTION =
   "Règles d'alerte par seuils : métrique, opérateur (GT/GTE/LT/LTE/EQ), seuil, criticité, fenêtre en minutes. Évaluées par campagne sur les indicateurs calculés.";
 
+/**
+ * Préférences de notification email sur alertes (ENF-15 : paramétrable sans
+ * code). `enabled` coupe tout envoi (dégradation gracieuse, ex. si aucun
+ * serveur SMTP n'est configuré). `reminderHours` : délai avant un nouveau
+ * rappel par email tant qu'une alerte reste OPEN (non qualifiée).
+ */
+export interface NotificationConfig {
+  enabled: boolean;
+  reminderHours: number;
+}
+
+export const NOTIFICATION_CONFIG_KEY = 'alerting.notifications';
+
+export const NOTIFICATION_CONFIG_DESCRIPTION =
+  "Notifications email sur alertes : activation, délai de rappel (heures) tant qu'une alerte reste ouverte. INFO ne notifie jamais ; WARNING notifie analystes/superviseurs ; CRITICAL notifie en plus les administrateurs.";
+
+export const DEFAULT_NOTIFICATION_CONFIG: NotificationConfig = {
+  enabled: true,
+  reminderHours: 24,
+};
+
 /** Règles proposées par défaut (modifiables dans Admin → Règles). */
 export const DEFAULT_ALERT_RULES: AlertRule[] = [
   { metric: 'autoMatchRate', operator: 'LT', threshold: 0.5, severity: AlertSeverity.CRITICAL },

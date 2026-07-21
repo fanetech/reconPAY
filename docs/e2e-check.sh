@@ -83,6 +83,12 @@ arun=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/adm.txt -X POST "$F/api/ba
 [ "$arun" = "403" ] && ok "RBAC: ADMIN ne lance pas l'évaluation (403)" || ko "RBAC évaluation admin ($arun)"
 arl=$(curl -s -b /tmp/adm.txt "$F/api/backend/admin/rules" | python3 -c 'import sys,json;print(any(r["key"]=="alerting.rules" for r in json.load(sys.stdin)))')
 [ "$arl" = "True" ] && ok "Seuils paramétrables via Admin (RuleConfig alerting.rules)" || ko "alerting.rules absent"
+# Notifications email : auto-créée par défaut (enabled=true, reminderHours=24),
+# modifiable via le même endpoint générique — pas de nouveau contrôleur.
+anl=$(curl -s -b /tmp/adm.txt "$F/api/backend/admin/rules" | python3 -c 'import sys,json;r=[x for x in json.load(sys.stdin) if x["key"]=="alerting.notifications"];print(r[0]["value"]["reminderHours"] if r else "")')
+[ "$anl" = "24" ] && ok "Notifications: config par défaut créée (alerting.notifications, rappel 24h)" || ko "alerting.notifications ($anl)"
+npatch=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/adm.txt -X PATCH "$F/api/backend/admin/rules/alerting.notifications" -H "Content-Type: application/json" -d '{"value":{"enabled":true,"reminderHours":24}}')
+[ "$npatch" = "200" ] && ok "Notifications: config éditable (PATCH admin/rules)" || ko "PATCH alerting.notifications ($npatch)"
 
 echo "════════ 7. AUDIT (RG-13) ════════"
 auditcount=$(curl -s -b /tmp/sup.txt "$F/api/backend/audit?limit=50" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)))' 2>/dev/null)

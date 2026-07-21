@@ -1,4 +1,5 @@
-# docker-compose — orchestration des 3 services (redis, backend, frontend).
+# docker-compose — orchestration des services (redis, backend, frontend,
+# maildev pour capturer les emails de notification en dev).
 # PostgreSQL n'est PAS géré par ce compose : on utilise le conteneur Postgres
 # existant de la machine (ex. `postgres-container`), joint via
 # host.docker.internal — cf. DATABASE_URL dans .env.
@@ -22,6 +23,19 @@ services:
     networks:
       - internal
 
+  # Capture les emails de notification en dev (aucun envoi réel) — interface
+  # web http://localhost:1080. En production, pointer SMTP_HOST vers un vrai
+  # serveur et ce service peut être ignoré (le backend s'en passe sans erreur).
+  maildev:
+    image: maildev/maildev
+    container_name: reconciliation-maildev
+    restart: unless-stopped
+    ports:
+      - "1080:1080"
+      - "1025:1025"
+    networks:
+      - internal
+
   backend:
     build:
       context: ../backend
@@ -34,6 +48,12 @@ services:
       REDIS_URL: ${REDIS_URL}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
       JWT_SECRET: ${JWT_SECRET}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-alertes@reconciliation.local}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
     ports:
       - "${BACKEND_PORT:-3001}:3001"
     # host.docker.internal → Postgres externe (hors compose)
@@ -42,6 +62,8 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      maildev:
+        condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "node -e \"require('http').get('http://localhost:3001/api/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\""]
       interval: 10s

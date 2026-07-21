@@ -8,6 +8,7 @@ import {
   IndicatorsService,
 } from '../indicators/indicators.service';
 import { PartnerSettlementService } from '../campaign/partner-settlement.service';
+import { AlertNotificationService } from '../notifications/alert-notification.service';
 import {
   ALERT_RULES_CONFIG_KEY,
   ALERT_RULES_DESCRIPTION,
@@ -47,6 +48,7 @@ export class AlertEvaluatorService {
     private readonly redis: RedisService,
     private readonly indicators: IndicatorsService,
     private readonly settlements: PartnerSettlementService,
+    private readonly notifications: AlertNotificationService,
   ) {}
 
   /** Règles de la structure depuis RuleConfig ; crée l'entrée par défaut si absente. */
@@ -121,7 +123,7 @@ export class AlertEvaluatorService {
     let created = 0;
     for (const [key, c] of byKey) {
       if (activeKeys.has(key)) continue;
-      await this.prisma.alert.create({
+      const alert = await this.prisma.alert.create({
         data: {
           campaignId,
           scope: c.scope,
@@ -143,6 +145,15 @@ export class AlertEvaluatorService {
         },
       });
       created++;
+      // Notification email (RG-10 : simple relais). Un échec ici ne doit
+      // jamais interrompre l'évaluation des autres alertes.
+      try {
+        await this.notifications.notifyIfDue(alert, campaign.organizationId);
+      } catch (e) {
+        this.logger.warn(
+          `Notification échouée pour l'alerte ${alert.id}: ${e instanceof Error ? e.message : e}`,
+        );
+      }
     }
 
     this.logger.log(`Évaluation campagne ${campaignId}: ${created} alerte(s).`);
