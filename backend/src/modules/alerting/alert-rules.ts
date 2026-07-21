@@ -12,7 +12,8 @@ export type AlertMetric =
   | 'autoMatchRate' // taux de rapprochement auto de la campagne [0..1]
   | 'failureRateByCategory' // taux d'échec par canal/catégorie [0..1]
   | 'openDiscrepancies' // nombre d'écarts ouverts
-  | 'avgLatencyDays'; // latence moyenne gauche↔droite (jours)
+  | 'avgLatencyDays' // latence moyenne gauche↔droite (jours)
+  | 'partnerOutstandingDays'; // retard (jours) sur le reste à recevoir d'un partenaire (source RIGHT)
 
 export interface AlertRule {
   metric: AlertMetric;
@@ -37,6 +38,8 @@ export const DEFAULT_ALERT_RULES: AlertRule[] = [
   { metric: 'failureRateByCategory', operator: 'GT', threshold: 0.1, severity: AlertSeverity.WARNING },
   { metric: 'openDiscrepancies', operator: 'GT', threshold: 10, severity: AlertSeverity.WARNING },
   { metric: 'avgLatencyDays', operator: 'GT', threshold: 2, severity: AlertSeverity.INFO },
+  { metric: 'partnerOutstandingDays', operator: 'GT', threshold: 7, severity: AlertSeverity.WARNING },
+  { metric: 'partnerOutstandingDays', operator: 'GT', threshold: 15, severity: AlertSeverity.CRITICAL },
 ];
 
 export function compare(
@@ -71,6 +74,7 @@ const METRIC_LABEL: Record<AlertMetric, string> = {
   failureRateByCategory: "Taux d'échec",
   openDiscrepancies: "Écarts ouverts",
   avgLatencyDays: 'Latence moyenne (jours)',
+  partnerOutstandingDays: 'Retard de versement partenaire (jours)',
 };
 
 const isRate = (m: AlertMetric): boolean =>
@@ -86,7 +90,11 @@ export function explain(
   observed: number,
   category?: string,
 ): string {
-  const target = category ? ` du canal ${category}` : '';
+  const target = category
+    ? rule.metric === 'partnerOutstandingDays'
+      ? ` du partenaire ${category}`
+      : ` du canal ${category}`
+    : '';
   return (
     `${METRIC_LABEL[rule.metric]}${target} à ${formatValue(rule.metric, observed)} ` +
     `(${OPERATOR_LABEL[rule.operator]} seuil ${formatValue(rule.metric, rule.threshold)})` +

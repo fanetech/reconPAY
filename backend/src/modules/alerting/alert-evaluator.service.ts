@@ -7,6 +7,7 @@ import {
   CampaignIndicators,
   IndicatorsService,
 } from '../indicators/indicators.service';
+import { PartnerSettlementService } from '../campaign/partner-settlement.service';
 import {
   ALERT_RULES_CONFIG_KEY,
   ALERT_RULES_DESCRIPTION,
@@ -45,6 +46,7 @@ export class AlertEvaluatorService {
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
     private readonly indicators: IndicatorsService,
+    private readonly settlements: PartnerSettlementService,
   ) {}
 
   /** Règles de la structure depuis RuleConfig ; crée l'entrée par défaut si absente. */
@@ -86,7 +88,7 @@ export class AlertEvaluatorService {
     // 1. Conditions satisfaites (avec fenêtre de persistance éventuelle).
     const raw: Candidate[] = [];
     for (const rule of rules) {
-      raw.push(...this.evaluateRule(rule, ind));
+      raw.push(...(await this.evaluateRule(rule, ind, campaignId)));
     }
     const candidates: Candidate[] = [];
     for (const c of raw) {
@@ -134,6 +136,9 @@ export class AlertEvaluatorService {
             windowMinutes: c.rule.windowMinutes ?? 0,
             category: c.category ?? null,
             explanation: explain(c.rule, c.observed, c.category),
+            ...(c.rule.metric === 'partnerOutstandingDays'
+              ? { sourceLabel: c.category }
+              : {}),
           } as Prisma.InputJsonValue,
         },
       });
@@ -144,8 +149,12 @@ export class AlertEvaluatorService {
     return { created };
   }
 
-  /** Applique une règle aux indicateurs → candidats (0, 1 ou N par catégorie). */
-  private evaluateRule(rule: AlertRule, ind: CampaignIndicators): Candidate[] {
+  /** Applique une règle aux indicateurs → candidats (0, 1 ou N par catégorie/source). */
+  private async evaluateRule(
+    rule: AlertRule,
+    ind: CampaignIndicators,
+    campaignId: string,
+  ): Promise<Candidate[]> {
     if (rule.metric === 'failureRateByCategory') {
       return ind.volumeByCategory
         .filter((c) => compare(c.failureRate, rule.operator, rule.threshold))
@@ -155,6 +164,19 @@ export class AlertEvaluatorService {
           rule,
           observed: c.failureRate,
           category: c.category,
+        }));
+    }
+
+    if (rule.metric === 'partnerOutstandingDays') {
+      const balances = await this.settlements.listBalances(campaignId);
+      return balances
+        .filter((b) => compare(b.outstandingDays, rule.operator, rule.threshold))
+        .map((b) => ({
+          scope: AlertScope.SOURCE,
+          targetId: b.sourceId,
+          rule,
+          observed: b.outstandingDays,
+          category: b.sourceLabel, // porte le libellé lisible du partenaire
         }));
     }
 

@@ -94,7 +94,45 @@ echo "════════ 8. DASHBOARD ════════"
 ds=$(curl -s -b /tmp/an.txt "$F/api/backend/dashboard/summary")
 echo "$ds" | python3 -c 'import sys,json;d=json.load(sys.stdin);assert d["totals"]["campaigns"]>=1 and "volumeByCategory" in d' 2>/dev/null && ok "Dashboard summary (campagnes, volume par catégorie)" || ko "Dashboard"
 
-echo "════════ 9. MULTI-STRUCTURES (isolation) ════════"
+echo "════════ 9. VERSEMENTS PARTENAIRES (solde + alerte de retard) ════════"
+# Pré-nettoyage (rejouabilité du script)
+docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name='E2E versements';" >/dev/null 2>&1
+CID2=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns" -H "Content-Type: application/json" -d '{"name":"E2E versements","type":"TRANSACTION_SETTLEMENT"}' | jq_get id)
+SL2=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID2/sources" -H "Content-Type: application/json" -d '{"label":"Transactions","kind":"CSV","side":"LEFT"}' | jq_get id)
+SR2=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID2/sources" -H "Content-Type: application/json" -d '{"label":"Reglements Orange Money","kind":"CSV","side":"RIGHT"}' | jq_get id)
+printf 'ref;montant;date;canal\nTX-001;10000;2026-07-01;ECOMMERCE\nTX-002;20000;2026-07-02;ECOMMERCE\n' > /tmp/e2e_left.csv
+printf 'ref;montant;date\nTX-001;9900;2026-07-01\nTX-002;19800;2026-07-02\n' > /tmp/e2e_right.csv
+UL2=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID2/sources/$SL2/upload" -F "file=@/tmp/e2e_left.csv")
+UR2=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID2/sources/$SR2/upload" -F "file=@/tmp/e2e_right.csv")
+curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID2/batches/$(echo "$UL2" | jq_get batchId)/commit" >/dev/null
+curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID2/batches/$(echo "$UR2" | jq_get batchId)/commit" >/dev/null
+curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID2/match/run" -H "Content-Type: application/json" -d '{"mode":"GLOBAL"}' >/dev/null
+
+due=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID2/settlements/balances" | python3 -c 'import sys,json;print(json.load(sys.stdin)[0]["due"])' 2>/dev/null)
+[ "$due" = "29700" ] && ok "Solde partenaire : dû calculé (MATCHED+DISCREPANCY/FEES = 29700)" || ko "Solde partenaire dû ($due)"
+
+curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID2/sources/$SR2/settlements" -H "Content-Type: application/json" -d '{"amount":"9900","receivedAt":"2026-07-05T00:00:00.000Z","reference":"VIR-001"}' >/dev/null
+outstanding=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID2/settlements/balances" | python3 -c 'import sys,json;print(json.load(sys.stdin)[0]["outstanding"])' 2>/dev/null)
+[ "$outstanding" = "19800" ] && ok "Versement partiel saisi → reste à recevoir mis à jour (19800)" || ko "Reste à recevoir ($outstanding)"
+
+adm_receipt=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/adm.txt -X POST "$F/api/backend/campaigns/$CID2/sources/$SR2/settlements" -H "Content-Type: application/json" -d '{"amount":"1","receivedAt":"2026-07-05T00:00:00.000Z"}')
+[ "$adm_receipt" = "403" ] && ok "RBAC: ADMIN ne saisit pas de versement (403)" || ko "RBAC versement ($adm_receipt)"
+
+# Seuil de test abaissé à 0 pour déclencher l'alerte immédiatement (déterministe, sans attendre).
+RULES_CUR=$(curl -s -b /tmp/adm.txt "$F/api/backend/admin/rules" | python3 -c "import sys,json;r=[x for x in json.load(sys.stdin) if x['key']=='alerting.rules'][0];print(json.dumps(r['value']))")
+RULES_TEST=$(echo "$RULES_CUR" | python3 -c "import sys,json;v=json.load(sys.stdin);v=[r for r in v if r['metric']!='partnerOutstandingDays'];v.append({'metric':'partnerOutstandingDays','operator':'GT','threshold':0,'severity':'CRITICAL'});print(json.dumps(v))")
+curl -s -b /tmp/adm.txt -X PATCH "$F/api/backend/admin/rules/alerting.rules" -H "Content-Type: application/json" -d "{\"value\": $RULES_TEST}" >/dev/null
+curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID2/alerts/run" >/dev/null
+scope=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID2/alerts" | python3 -c "import sys,json;a=json.load(sys.stdin);print(next((x['scope'] for x in a if x['metric']=='partnerOutstandingDays'),''))" 2>/dev/null)
+[ "$scope" = "SOURCE" ] && ok "Alerte de retard partenaire déclenchée (scope SOURCE)" || ko "Alerte retard partenaire (scope=$scope)"
+
+# Restaure les règles par défaut (seuils réels, pas le seuil de test à 0).
+RULES_DEFAULT=$(echo "$RULES_CUR" | python3 -c "import sys,json;v=json.load(sys.stdin);v=[r for r in v if r['metric']!='partnerOutstandingDays'];v.append({'metric':'partnerOutstandingDays','operator':'GT','threshold':7,'severity':'WARNING'});v.append({'metric':'partnerOutstandingDays','operator':'GT','threshold':15,'severity':'CRITICAL'});print(json.dumps(v))")
+curl -s -b /tmp/adm.txt -X PATCH "$F/api/backend/admin/rules/alerting.rules" -H "Content-Type: application/json" -d "{\"value\": $RULES_DEFAULT}" >/dev/null
+docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name='E2E versements';" >/dev/null 2>&1
+rm -f /tmp/e2e_left.csv /tmp/e2e_right.csv
+
+echo "════════ 10. MULTI-STRUCTURES (isolation) ════════"
 # Pré-nettoyage (rejouabilité du script)
 docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"RuleConfig\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"AuditLog\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"User\" WHERE email='admin@e2e-org.test'; DELETE FROM \"Organization\" WHERE name='E2E Structure';" >/dev/null 2>&1
 REG=$(curl -s -c /tmp/e2eorg.txt -X POST $F/api/auth/register -H "Content-Type: application/json" -d '{"organizationName":"E2E Structure","fullName":"E2E Admin","email":"admin@e2e-org.test","password":"Password123!"}')

@@ -12,7 +12,7 @@ import type { Role } from '@/lib/auth';
 
 interface Alert {
   id: string;
-  scope: 'CAMPAIGN' | 'CHANNEL' | 'MERCHANT';
+  scope: 'CAMPAIGN' | 'CHANNEL' | 'MERCHANT' | 'SOURCE';
   targetId: string;
   severity: 'INFO' | 'WARNING' | 'CRITICAL';
   status: string;
@@ -124,7 +124,9 @@ export function AlertsPanel({
                       ? 'Campagne'
                       : a.scope === 'CHANNEL'
                         ? `Canal ${String(ctx.category ?? ctx.channelCode ?? a.targetId)}`
-                        : `Contrepartie ${String(ctx.merchantExternalId ?? a.targetId)}`}
+                        : a.scope === 'SOURCE'
+                          ? `Partenaire ${String(ctx.sourceLabel ?? a.targetId)}`
+                          : `Contrepartie ${String(ctx.merchantExternalId ?? a.targetId)}`}
                   </span>
                   <AlertStatusBadge status={a.status} />
                 </div>

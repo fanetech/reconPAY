@@ -11,6 +11,7 @@ import { ValidationExport } from '@/components/campaign/ValidationExport';
 import { ManualMatch } from '@/components/campaign/ManualMatch';
 import { AlertsPanel } from '@/components/campaign/AlertsPanel';
 import { IndicatorsPanel } from '@/components/campaign/IndicatorsPanel';
+import { PartnerSettlementsPanel } from '@/components/campaign/PartnerSettlementsPanel';
 import { getCurrentUser } from '@/lib/auth';
 import {
   CAMPAIGN_STATUS_LABEL,
@@ -68,6 +69,7 @@ export default async function CampaignDetailPage({
           <TabsList>
             <TabsTrigger value="sources">Sources</TabsTrigger>
             <TabsTrigger value="match">Rapprochement</TabsTrigger>
+            <TabsTrigger value="settlements">Versements</TabsTrigger>
             <TabsTrigger value="indicators">Pilotage</TabsTrigger>
             <TabsTrigger value="alerts">
               Alertes
@@ -93,6 +95,9 @@ export default async function CampaignDetailPage({
               {/* Appariement manuel + suggestions par similarité sur les lignes non résolues. */}
               <ManualMatch campaignId={c.id} />
             </div>
+          </TabsContent>
+          <TabsContent value="settlements">
+            <PartnerSettlementsPanel campaignId={c.id} role={user!.role} />
           </TabsContent>
           <TabsContent value="indicators">
             <IndicatorsPanel campaignId={c.id} />

@@ -58,6 +58,7 @@ enum AlertScope {
   CAMPAIGN
   CHANNEL
   MERCHANT
+  SOURCE
 }
 
 enum AlertSeverity {
@@ -288,6 +289,7 @@ model Campaign {
   matchResults MatchResult[]
   discrepancies CampaignDiscrepancy[]
   alerts       Alert[]
+  settlementReceipts PartnerSettlementReceipt[]
 
   @@index([type])
   @@index([status])
@@ -313,8 +315,33 @@ model DataSource {
   campaign      Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   importBatches ImportBatch[]
   entries       LedgerEntry[]
+  settlementReceipts PartnerSettlementReceipt[]
 
   @@index([campaignId])
+}
+
+// Versement réellement reçu sur le compte bancaire pour un partenaire de
+// paiement (= une DataSource côté RIGHT), saisi manuellement. Un partenaire
+// règle souvent en plusieurs tranches ; chaque tranche est une ligne ici.
+// Sert au calcul du solde (dû cumulé - versé = reste à recevoir) et à
+// l'alerte de retard (RG-10 : simple constat, aucune action automatique).
+model PartnerSettlementReceipt {
+  id         String   @id @default(uuid())
+  campaignId String
+  sourceId   String
+  amount     BigInt // FCFA, entier, montant réellement versé
+  receivedAt DateTime // date du versement (saisie par l'utilisateur)
+  reference  String? // référence bancaire éventuelle (n° de virement...)
+  comment    String?
+  recordedBy String? // userId ayant saisi le versement (traçabilité)
+  createdAt  DateTime @default(now())
+
+  campaign Campaign   @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  source   DataSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([sourceId])
+  @@index([campaignId])
+  @@index([receivedAt])
 }
 
 // Lot d'import : zone de transit avant chargement définitif.

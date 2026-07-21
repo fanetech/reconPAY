@@ -16,18 +16,30 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { Role } from '@prisma/client';
 import { ImportService, ScheduleConfig } from './import.service';
 import { CreateSourceDto, UpdateSourceDto, ColumnMapping } from './dto/source.dto';
+import { PartnerSettlementService } from './partner-settlement.service';
+import { CreateSettlementReceiptDto } from './dto/settlement-receipt.dto';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { Audit } from '../../common/decorators/audit.decorator';
 import { CampaignOwnershipGuard } from '../../common/guards/campaign-ownership.guard';
+import { CurrentUser, AuthUser } from '../../common/decorators/current-user.decorator';
 
 @UseGuards(CampaignOwnershipGuard)
 @Controller('campaigns/:campaignId')
 export class ImportController {
-  constructor(private readonly service: ImportService) {}
+  constructor(
+    private readonly service: ImportService,
+    private readonly settlements: PartnerSettlementService,
+  ) {}
 
   @Get('sources')
   listSources(@Param('campaignId') campaignId: string) {
     return this.service.listSources(campaignId);
+  }
+
+  /** Solde (dû/versé/reste/retard) de tous les partenaires (sources RIGHT) de la campagne. */
+  @Get('settlements/balances')
+  listBalances(@Param('campaignId') campaignId: string) {
+    return this.settlements.listBalances(campaignId);
   }
 
   /**
@@ -178,5 +190,27 @@ export class ImportController {
   @Get('entries/summary')
   entriesSummary(@Param('campaignId') campaignId: string) {
     return this.service.listEntries(campaignId);
+  }
+
+  /** Historique des versements reçus pour un partenaire (source RIGHT). */
+  @Get('sources/:sourceId/settlements')
+  listReceipts(
+    @Param('campaignId') campaignId: string,
+    @Param('sourceId') sourceId: string,
+  ) {
+    return this.settlements.listReceipts(campaignId, sourceId);
+  }
+
+  /** Saisie manuelle d'un versement reçu (RG-10 : simple constat). */
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('CAMPAIGN_RECORD_SETTLEMENT_RECEIPT', 'PartnerSettlementReceipt')
+  @Post('sources/:sourceId/settlements')
+  recordReceipt(
+    @Param('campaignId') campaignId: string,
+    @Param('sourceId') sourceId: string,
+    @Body() dto: CreateSettlementReceiptDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.settlements.recordReceipt(campaignId, sourceId, dto, user.userId);
   }
 }
