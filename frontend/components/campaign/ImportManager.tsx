@@ -108,6 +108,7 @@ interface BatchHistoryItem {
   rowCount: number;
   errorCount: number;
   inserted: number;
+  skippedDuplicates?: number;
   createdAt: string;
   mapping: ColumnMapping;
   headers: string[];
@@ -1149,9 +1150,16 @@ function SourceCard({
                         {formatDate(h.createdAt)}
                       </TableCell>
                       <TableCell>
-                        <Badge variant={h.status === 'COMMITTED' ? 'success' : 'muted'}>
-                          {BATCH_STATUS_LABEL[h.status] ?? h.status}
-                        </Badge>
+                        <div className="flex flex-col gap-1">
+                          <Badge variant={h.status === 'COMMITTED' ? 'success' : 'muted'}>
+                            {BATCH_STATUS_LABEL[h.status] ?? h.status}
+                          </Badge>
+                          {!!h.skippedDuplicates && (
+                            <span className="text-xs text-muted-foreground">
+                              {h.skippedDuplicates} déjà chargées (ignorées)
+                            </span>
+                          )}
+                        </div>
                       </TableCell>
                       <TableCell className="text-right tabular-nums">{h.inserted}</TableCell>
                       <TableCell className="text-right tabular-nums">

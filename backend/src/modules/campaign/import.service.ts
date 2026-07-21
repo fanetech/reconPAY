@@ -241,6 +241,7 @@ export class ImportService {
       const report = (b.report ?? {}) as {
         mapping?: unknown;
         inserted?: number;
+        skippedDuplicates?: number;
         headers?: string[];
       };
       return {
@@ -249,6 +250,7 @@ export class ImportService {
         rowCount: b.rowCount,
         errorCount: b.errorCount,
         inserted: report.inserted ?? b.rowCount - b.errorCount,
+        skippedDuplicates: report.skippedDuplicates ?? 0,
         createdAt: b.createdAt,
         mapping: report.mapping ?? {},
         headers: report.headers ?? [],
