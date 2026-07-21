@@ -74,8 +74,12 @@ npm start          # port 8090 par défaut
 | Route | Description |
 |---|---|
 | `GET /health` | Ping. |
-| `GET /transactions?from=YYYY-MM-DD&to=YYYY-MM-DD` | Transactions (côté LEFT), `from`/`to` optionnels — filtre fait en SQL. |
-| `GET /reglements?from=YYYY-MM-DD&to=YYYY-MM-DD` | Règlements (côté RIGHT), `from`/`to` optionnels. |
+| `GET /transactions?from=…&to=…` | Transactions (côté LEFT), `from`/`to` optionnels — filtre fait en SQL. |
+| `GET /reglements?from=…&to=…` | Règlements (côté RIGHT), `from`/`to` optionnels. |
+
+`from`/`to` acceptent une date simple (`YYYY-MM-DD`) ou un timestamp ISO 8601
+complet (`YYYY-MM-DDTHH:mm:ss.sssZ`, envoyé par l'auto-import planifié de la
+plateforme pour une fenêtre glissante précise à la minute).
 
 Réponse : `{ "dataset": "...", "from": ..., "to": ..., "count": N, "data": [...] }`.
 

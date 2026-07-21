@@ -55,13 +55,18 @@ async function handleDataset(key, res, url) {
 
   const conditions = [];
   const params = [];
+  // Accepte une date simple (YYYY-MM-DD) ou un timestamp ISO complet
+  // (YYYY-MM-DDTHH:mm:ss.sssZ) — l'auto-import planifié envoie désormais des
+  // timestamps précis pour une fenêtre glissante fidèle à windowMinutes.
+  const isDateOnly = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v);
   if (from) {
     params.push(from);
     conditions.push(`${cfg.dateColumn} >= $${params.length}`);
   }
   if (to) {
-    // borne haute inclusive jusqu'à la fin du jour indiqué
-    params.push(`${to} 23:59:59`);
+    // borne haute inclusive jusqu'à la fin du jour si seule la date est
+    // fournie ; sinon le timestamp est déjà une borne précise.
+    params.push(isDateOnly(to) ? `${to} 23:59:59` : to);
     conditions.push(`${cfg.dateColumn} <= $${params.length}`);
   }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';

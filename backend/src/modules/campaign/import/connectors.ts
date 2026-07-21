@@ -81,7 +81,7 @@ export interface ApiConfig {
   dateToParam?: string; // nom du paramètre de requête pour la borne haute (ex. "to")
 }
 
-/** Fenêtre de dates ISO (YYYY-MM-DD) déjà résolue, à injecter dans l'appel. */
+/** Fenêtre de dates ISO 8601 complète (date + heure), à injecter dans l'appel. */
 export interface DateWindow {
   from: string;
   to: string;
@@ -89,13 +89,14 @@ export interface DateWindow {
 
 /**
  * Calcule une fenêtre glissante [maintenant - windowMinutes ; maintenant],
- * au format YYYY-MM-DD (suffisant pour les APIs filtrant par jour).
+ * en timestamp ISO 8601 complet (ex. 2026-07-21T09:00:00.000Z) — précis à la
+ * minute, pas seulement au jour : un cycle à 10h avec une fenêtre de 60 min
+ * couvre exactement [9h ; 10h], pas "toute la journée en cours".
  */
 export function computeWindow(windowMinutes: number): DateWindow {
   const to = new Date();
   const from = new Date(to.getTime() - windowMinutes * 60_000);
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
-  return { from: iso(from), to: iso(to) };
+  return { from: from.toISOString(), to: to.toISOString() };
 }
 
 export async function fetchApi(
