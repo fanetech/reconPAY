@@ -331,6 +331,7 @@ model PartnerSettlementReceipt {
   sourceId   String
   amount     BigInt // FCFA, entier, montant réellement versé
   receivedAt DateTime // date du versement (saisie par l'utilisateur)
+  category   String? // canal couvert par ce versement, choisi par l'utilisateur
   reference  String? // référence bancaire éventuelle (n° de virement...)
   comment    String?
   recordedBy String? // userId ayant saisi le versement (traçabilité)

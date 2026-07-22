@@ -14,6 +14,23 @@ export interface PartnerSettlementBalance {
   oldestUncoveredDate: string | null; // date de la ligne à l'origine du calcul de retard
 }
 
+/** Totaux de toute la campagne (tous partenaires/canaux confondus). */
+export interface CampaignSettlementTotals {
+  due: string;
+  received: string;
+  outstanding: string;
+}
+
+/** Solde de versement ventilé par canal (toutes sources RIGHT confondues). */
+export interface CategorySettlementBalance {
+  category: string;
+  due: string;
+  received: string;
+  outstanding: string;
+}
+
+const NO_CATEGORY_LABEL = 'Sans catégorie';
+
 /**
  * Suivi des versements réellement reçus par partenaire de paiement (une
  * DataSource côté RIGHT = un partenaire). Un partenaire règle souvent en
@@ -48,11 +65,27 @@ export class PartnerSettlementService {
         sourceId,
         amount: BigInt(dto.amount),
         receivedAt: new Date(dto.receivedAt),
+        category: dto.category,
         reference: dto.reference,
         comment: dto.comment,
         recordedBy: userId,
       },
     });
+  }
+
+  /** Canaux présents dans les lignes RIGHT d'une source (peuple le sélecteur de saisie). */
+  async listSourceCategories(
+    campaignId: string,
+    sourceId: string,
+  ): Promise<string[]> {
+    await this.getRightSource(campaignId, sourceId);
+    const rows = await this.prisma.$queryRaw<Array<{ category: string }>>(Prisma.sql`
+      SELECT DISTINCT COALESCE(le."category", ${NO_CATEGORY_LABEL}) AS category
+      FROM "LedgerEntry" le
+      WHERE le."sourceId" = ${sourceId} AND le."side" = 'RIGHT'
+      ORDER BY 1
+    `);
+    return rows.map((r) => r.category);
   }
 
   /** Historique des versements d'une source, du plus récent au plus ancien. */
@@ -164,5 +197,93 @@ export class PartnerSettlementService {
       outstandingDays,
       oldestUncoveredDate,
     };
+  }
+
+  /** Totaux de toute la campagne (tous partenaires/canaux confondus). */
+  async campaignTotals(campaignId: string): Promise<CampaignSettlementTotals> {
+    const dueRows = await this.prisma.$queryRaw<Array<{ due: bigint }>>(Prisma.sql`
+      SELECT COALESCE(SUM(le."amount"), 0)::bigint AS due
+      FROM "LedgerEntry" le
+      WHERE le."campaignId" = ${campaignId}
+        AND le."side" = 'RIGHT'
+        AND (
+          le."status" = 'MATCHED'
+          OR (
+            le."status" = 'DISCREPANCY'
+            AND EXISTS (
+              SELECT 1 FROM "CampaignDiscrepancy" cd
+              WHERE cd."rightEntryId" = le."id" AND cd."type" = 'FEES'
+            )
+          )
+        )
+    `);
+    const due = dueRows[0]?.due ?? 0n;
+
+    const receivedRow = await this.prisma.partnerSettlementReceipt.aggregate({
+      where: { campaignId },
+      _sum: { amount: true },
+    });
+    const received = receivedRow._sum.amount ?? 0n;
+
+    return {
+      due: due.toString(),
+      received: received.toString(),
+      outstanding: (due - received).toString(),
+    };
+  }
+
+  /** Solde (dû/versé/reste) ventilé par canal, toutes sources RIGHT confondues. */
+  async listByCategory(
+    campaignId: string,
+  ): Promise<CategorySettlementBalance[]> {
+    const dueRows = await this.prisma.$queryRaw<
+      Array<{ category: string; due: bigint }>
+    >(Prisma.sql`
+      SELECT COALESCE(le."category", ${NO_CATEGORY_LABEL}) AS category,
+             COALESCE(SUM(le."amount"), 0)::bigint AS due
+      FROM "LedgerEntry" le
+      WHERE le."campaignId" = ${campaignId}
+        AND le."side" = 'RIGHT'
+        AND (
+          le."status" = 'MATCHED'
+          OR (
+            le."status" = 'DISCREPANCY'
+            AND EXISTS (
+              SELECT 1 FROM "CampaignDiscrepancy" cd
+              WHERE cd."rightEntryId" = le."id" AND cd."type" = 'FEES'
+            )
+          )
+        )
+      GROUP BY 1
+    `);
+
+    const receivedGroups = await this.prisma.partnerSettlementReceipt.groupBy({
+      by: ['category'],
+      where: { campaignId },
+      _sum: { amount: true },
+    });
+
+    const byCategory = new Map<
+      string,
+      { due: bigint; received: bigint }
+    >();
+    for (const row of dueRows) {
+      byCategory.set(row.category, { due: row.due, received: 0n });
+    }
+    for (const g of receivedGroups) {
+      const key = g.category ?? NO_CATEGORY_LABEL;
+      const entry = byCategory.get(key) ?? { due: 0n, received: 0n };
+      entry.received += g._sum.amount ?? 0n;
+      byCategory.set(key, entry);
+    }
+
+    return Array.from(byCategory.entries())
+      .map(([category, { due, received }]) => ({
+        category,
+        due: due.toString(),
+        received: received.toString(),
+        outstanding: (due - received).toString(),
+      }))
+      .sort((a, b) => (BigInt(b.due) > BigInt(a.due) ? 1 : -1));
   }
 }
