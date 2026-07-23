@@ -13,6 +13,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { AlertRulesEditor } from './AlertRulesEditor';
+
+const ALERTING_RULES_KEY = 'alerting.rules';
+const ALERTING_NOTIFICATIONS_KEY = 'alerting.notifications';
 
 interface Rule {
   id: string;
@@ -78,31 +82,52 @@ function RuleRow({ rule }: { rule: Rule }) {
 }
 
 export function RuleManager({ rules }: { rules: Rule[] }) {
+  const alertingRules = rules.find((r) => r.key === ALERTING_RULES_KEY);
+  const alertingNotifications = rules.find(
+    (r) => r.key === ALERTING_NOTIFICATIONS_KEY,
+  );
+  // Les 2 clés connues du moteur d'alertes ont un formulaire dédié
+  // (AlertRulesEditor) — les autres clés RuleConfig éventuelles restent en
+  // JSON brut ci-dessous, comme avant.
+  const otherRules = rules.filter(
+    (r) => r.key !== ALERTING_RULES_KEY && r.key !== ALERTING_NOTIFICATIONS_KEY,
+  );
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-6">
       <div>
         <h2 className="text-lg font-semibold">Règles & seuils</h2>
         <p className="text-sm text-muted-foreground">
           Paramétrage des règles métier sans modification du code (ENF-15).
         </p>
       </div>
-      <div className="rounded-lg border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Clé</TableHead>
-              <TableHead>Description</TableHead>
-              <TableHead>Valeur</TableHead>
-              <TableHead className="text-right">Action</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rules.map((r) => (
-              <RuleRow key={r.id} rule={r} />
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+
+      {(alertingRules || alertingNotifications) && (
+        <AlertRulesEditor
+          rulesValue={alertingRules?.value ?? []}
+          notificationsValue={alertingNotifications?.value ?? { enabled: true, reminderHours: 24 }}
+        />
+      )}
+
+      {otherRules.length > 0 && (
+        <div className="rounded-lg border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Clé</TableHead>
+                <TableHead>Description</TableHead>
+                <TableHead>Valeur</TableHead>
+                <TableHead className="text-right">Action</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {otherRules.map((r) => (
+                <RuleRow key={r.id} rule={r} />
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
     </div>
   );
 }

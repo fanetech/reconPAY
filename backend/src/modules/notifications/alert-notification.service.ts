@@ -4,6 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
 import { MailService } from './mail.service';
 import {
+  AlertRule,
   DEFAULT_NOTIFICATION_CONFIG,
   NOTIFICATION_CONFIG_DESCRIPTION,
   NOTIFICATION_CONFIG_KEY,
@@ -12,7 +13,11 @@ import {
 
 const APP_URL = process.env.FRONTEND_PUBLIC_URL ?? 'http://localhost:3000';
 
-/** Rôles notifiés selon la criticité — INFO ne notifie jamais (pas de bruit). */
+/**
+ * Rôles notifiés selon la criticité — repli utilisé quand une règle ne
+ * déclare pas explicitement `recipientRoles` (règles créées avant l'ajout
+ * de ce champ, rétrocompatibilité). INFO ne notifie jamais (pas de bruit).
+ */
 const RECIPIENT_ROLES: Record<AlertSeverity, Role[]> = {
   INFO: [],
   WARNING: [Role.ANALYST, Role.SUPERVISOR],
@@ -69,8 +74,17 @@ export class AlertNotificationService {
     return created.value as unknown as NotificationConfig;
   }
 
-  /** Notifie si dû (première apparition ou rappel après expiration du délai). */
-  async notifyIfDue(alert: Alert, organizationId: string): Promise<void> {
+  /**
+   * Notifie si dû (première apparition ou rappel après expiration du
+   * délai). `rule` est la règle ayant déclenché l'alerte — son champ
+   * `recipientRoles`, s'il est renseigné, prime sur le mapping par défaut
+   * selon la criticité (permet un routage configurable règle par règle).
+   */
+  async notifyIfDue(
+    alert: Alert,
+    organizationId: string,
+    rule: AlertRule,
+  ): Promise<void> {
     if (alert.severity === AlertSeverity.INFO) return;
 
     const config = await this.loadConfig(organizationId);
@@ -80,7 +94,10 @@ export class AlertNotificationService {
     const alreadyNotified = await this.redis.getJson<boolean>(key);
     if (alreadyNotified) return;
 
-    const roles = RECIPIENT_ROLES[alert.severity];
+    const roles =
+      rule.recipientRoles && rule.recipientRoles.length > 0
+        ? rule.recipientRoles
+        : RECIPIENT_ROLES[alert.severity];
     const recipients = await this.prisma.user.findMany({
       where: { organizationId, isActive: true, role: { in: roles } },
       select: { email: true },

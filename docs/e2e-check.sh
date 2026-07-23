@@ -89,6 +89,24 @@ anl=$(curl -s -b /tmp/adm.txt "$F/api/backend/admin/rules" | python3 -c 'import 
 [ "$anl" = "24" ] && ok "Notifications: config par défaut créée (alerting.notifications, rappel 24h)" || ko "alerting.notifications ($anl)"
 npatch=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/adm.txt -X PATCH "$F/api/backend/admin/rules/alerting.notifications" -H "Content-Type: application/json" -d '{"value":{"enabled":true,"reminderHours":24}}')
 [ "$npatch" = "200" ] && ok "Notifications: config éditable (PATCH admin/rules)" || ko "PATCH alerting.notifications ($npatch)"
+# Destinataires configurables par règle (recipientRoles) : persistance + valeur.
+RULES_BACKUP=$(curl -s -b /tmp/adm.txt "$F/api/backend/admin/rules" | python3 -c "import sys,json;r=[x for x in json.load(sys.stdin) if x['key']=='alerting.rules'][0];print(json.dumps(r['value']))")
+RULES_RECIP=$(echo "$RULES_BACKUP" | python3 -c "
+import sys,json
+v=json.load(sys.stdin)
+for r in v:
+    if r['metric']=='openDiscrepancies': r['recipientRoles']=['SUPERVISOR']
+print(json.dumps(v))
+")
+curl -s -b /tmp/adm.txt -X PATCH "$F/api/backend/admin/rules/alerting.rules" -H "Content-Type: application/json" -d "{\"value\": $RULES_RECIP}" >/dev/null
+saved=$(curl -s -b /tmp/adm.txt "$F/api/backend/admin/rules" | python3 -c "
+import sys,json
+r=[x for x in json.load(sys.stdin) if x['key']=='alerting.rules'][0]
+rule=[x for x in r['value'] if x['metric']=='openDiscrepancies'][0]
+print(rule.get('recipientRoles'))
+")
+[ "$saved" = "['SUPERVISOR']" ] && ok "Destinataires configurables par règle (recipientRoles persisté)" || ko "recipientRoles ($saved)"
+curl -s -b /tmp/adm.txt -X PATCH "$F/api/backend/admin/rules/alerting.rules" -H "Content-Type: application/json" -d "{\"value\": $RULES_BACKUP}" >/dev/null
 
 echo "════════ 7. AUDIT (RG-13) ════════"
 auditcount=$(curl -s -b /tmp/sup.txt "$F/api/backend/audit?limit=50" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)))' 2>/dev/null)

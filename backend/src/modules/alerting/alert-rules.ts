@@ -1,4 +1,4 @@
-import { AlertSeverity } from '@prisma/client';
+import { AlertSeverity, Role } from '@prisma/client';
 
 /**
  * Règles d'alerte par seuils, stockées dans RuleConfig (clé `alerting.rules`)
@@ -23,6 +23,10 @@ export interface AlertRule {
   // Fenêtre de persistance (minutes) : la condition doit rester vraie pendant
   // cette durée avant de déclencher (0 ou absent = immédiat).
   windowMinutes?: number;
+  // Destinataires email pour CETTE règle précise. Absent/vide = suit le
+  // mapping par défaut selon la criticité (rétrocompatible avec les règles
+  // déjà en base créées avant l'ajout de ce champ).
+  recipientRoles?: Role[];
 }
 
 export const ALERT_RULES_CONFIG_KEY = 'alerting.rules';
@@ -51,16 +55,19 @@ export const DEFAULT_NOTIFICATION_CONFIG: NotificationConfig = {
   reminderHours: 24,
 };
 
+const RECIPIENTS_WARNING = [Role.ANALYST, Role.SUPERVISOR];
+const RECIPIENTS_CRITICAL = [Role.ANALYST, Role.SUPERVISOR, Role.ADMIN];
+
 /** Règles proposées par défaut (modifiables dans Admin → Règles). */
 export const DEFAULT_ALERT_RULES: AlertRule[] = [
-  { metric: 'autoMatchRate', operator: 'LT', threshold: 0.5, severity: AlertSeverity.CRITICAL },
-  { metric: 'autoMatchRate', operator: 'LT', threshold: 0.8, severity: AlertSeverity.WARNING },
-  { metric: 'failureRateByCategory', operator: 'GT', threshold: 0.2, severity: AlertSeverity.CRITICAL },
-  { metric: 'failureRateByCategory', operator: 'GT', threshold: 0.1, severity: AlertSeverity.WARNING },
-  { metric: 'openDiscrepancies', operator: 'GT', threshold: 10, severity: AlertSeverity.WARNING },
-  { metric: 'avgLatencyDays', operator: 'GT', threshold: 2, severity: AlertSeverity.INFO },
-  { metric: 'partnerOutstandingDays', operator: 'GT', threshold: 7, severity: AlertSeverity.WARNING },
-  { metric: 'partnerOutstandingDays', operator: 'GT', threshold: 15, severity: AlertSeverity.CRITICAL },
+  { metric: 'autoMatchRate', operator: 'LT', threshold: 0.5, severity: AlertSeverity.CRITICAL, recipientRoles: RECIPIENTS_CRITICAL },
+  { metric: 'autoMatchRate', operator: 'LT', threshold: 0.8, severity: AlertSeverity.WARNING, recipientRoles: RECIPIENTS_WARNING },
+  { metric: 'failureRateByCategory', operator: 'GT', threshold: 0.2, severity: AlertSeverity.CRITICAL, recipientRoles: RECIPIENTS_CRITICAL },
+  { metric: 'failureRateByCategory', operator: 'GT', threshold: 0.1, severity: AlertSeverity.WARNING, recipientRoles: RECIPIENTS_WARNING },
+  { metric: 'openDiscrepancies', operator: 'GT', threshold: 10, severity: AlertSeverity.WARNING, recipientRoles: RECIPIENTS_WARNING },
+  { metric: 'avgLatencyDays', operator: 'GT', threshold: 2, severity: AlertSeverity.INFO, recipientRoles: [] },
+  { metric: 'partnerOutstandingDays', operator: 'GT', threshold: 7, severity: AlertSeverity.WARNING, recipientRoles: RECIPIENTS_WARNING },
+  { metric: 'partnerOutstandingDays', operator: 'GT', threshold: 15, severity: AlertSeverity.CRITICAL, recipientRoles: RECIPIENTS_CRITICAL },
 ];
 
 export function compare(

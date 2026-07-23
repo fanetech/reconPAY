@@ -148,7 +148,7 @@ export class AlertEvaluatorService {
       // Notification email (RG-10 : simple relais). Un échec ici ne doit
       // jamais interrompre l'évaluation des autres alertes.
       try {
-        await this.notifications.notifyIfDue(alert, campaign.organizationId);
+        await this.notifications.notifyIfDue(alert, campaign.organizationId, c.rule);
       } catch (e) {
         this.logger.warn(
           `Notification échouée pour l'alerte ${alert.id}: ${e instanceof Error ? e.message : e}`,
