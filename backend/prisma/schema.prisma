@@ -311,6 +311,7 @@ model DataSource {
   schedule      Json?
   lastSyncAt    DateTime? // dernier auto-import réussi (pour calculer l'échéance)
   createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
 
   campaign      Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   importBatches ImportBatch[]

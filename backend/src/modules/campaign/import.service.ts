@@ -144,7 +144,7 @@ export class ImportService {
   async listSources(campaignId: string) {
     return this.prisma.dataSource.findMany({
       where: { campaignId },
-      orderBy: { createdAt: 'asc' },
+      orderBy: { createdAt: 'desc' },
     });
   }
 

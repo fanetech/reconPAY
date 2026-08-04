@@ -59,6 +59,8 @@ interface Source {
   schedule?: ScheduleConfig | null;
   lastSyncAt?: string | null;
   config?: Record<string, unknown> | null;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 interface ColumnMapping {
@@ -827,13 +829,24 @@ function SourceCard({
     <Card>
       <CardHeader>
         <div className="flex items-start justify-between gap-3">
-          <CardTitle className="flex items-center gap-2 text-base">
-            {source.label}
-            <Badge variant={source.side === 'LEFT' ? 'default' : 'secondary'}>
-              {SIDE_LABEL[source.side]}
-            </Badge>
-            <Badge variant="muted">{source.kind}</Badge>
-          </CardTitle>
+          <div className="space-y-1">
+            <CardTitle className="flex items-center gap-2 text-base">
+              {source.label}
+              <Badge variant={source.side === 'LEFT' ? 'default' : 'secondary'}>
+                {SIDE_LABEL[source.side]}
+              </Badge>
+              <Badge variant="muted">{source.kind}</Badge>
+            </CardTitle>
+            {(source.createdAt || source.updatedAt) && (
+              <p className="text-xs text-muted-foreground">
+                {source.createdAt && <>Créée le {formatDate(source.createdAt)}</>}
+                {source.updatedAt &&
+                  source.updatedAt !== source.createdAt && (
+                    <> · Modifiée le {formatDate(source.updatedAt)}</>
+                  )}
+              </p>
+            )}
+          </div>
           <div className="flex items-center gap-2">
           <EditSourceDialog
             campaignId={campaignId}
