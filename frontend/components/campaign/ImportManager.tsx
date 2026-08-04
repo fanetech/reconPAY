@@ -584,6 +584,7 @@ function SourceCard({
   onDeleted?: () => void;
 }) {
   const [file, setFile] = useState<File | null>(null);
+  const [dragOver, setDragOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -672,6 +673,25 @@ function SourceCard({
     });
     setMapping(item.mapping ?? {});
     await loadPreview(item.id);
+  }
+
+  const ACCEPTED_EXTENSIONS = ['.csv', '.xlsx', '.xls'];
+  function isAcceptedFile(f: File): boolean {
+    const name = f.name.toLowerCase();
+    return ACCEPTED_EXTENSIONS.some((ext) => name.endsWith(ext));
+  }
+
+  function onDrop(e: React.DragEvent<HTMLLabelElement>) {
+    e.preventDefault();
+    setDragOver(false);
+    const dropped = e.dataTransfer.files?.[0];
+    if (!dropped) return;
+    if (!isAcceptedFile(dropped)) {
+      setError('Format non supporté. Fichiers acceptés : .csv, .xlsx, .xls');
+      return;
+    }
+    setError(null);
+    setFile(dropped);
   }
 
   async function upload() {
@@ -869,9 +889,21 @@ function SourceCard({
       <CardContent className="space-y-4">
         {isFile ? (
           <div className="flex flex-wrap items-center gap-3">
-            <label className="flex flex-1 cursor-pointer items-center gap-2 rounded-md border border-dashed px-3 py-2 text-sm hover:bg-accent">
+            <label
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(true);
+              }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={onDrop}
+              className={`flex flex-1 cursor-pointer items-center gap-2 rounded-md border border-dashed px-3 py-2 text-sm transition-colors ${
+                dragOver ? 'border-primary bg-accent' : 'hover:bg-accent'
+              }`}
+            >
               <UploadCloud className="h-4 w-4 text-muted-foreground" />
-              <span className="truncate">{file ? file.name : 'Choisir un fichier…'}</span>
+              <span className="truncate">
+                {file ? file.name : 'Choisir un fichier ou glisser-déposer…'}
+              </span>
               <input
                 type="file"
                 accept=".csv,.xlsx,.xls"
