@@ -27,12 +27,27 @@ interface CategoryIndicator {
   failureRate: number;
 }
 
+/** Même structure que CategoryIndicator, ventilée par portail d'accès (mobile/web/USSD). */
+interface PortalIndicator {
+  portal: string;
+  count: number;
+  countLeft: number;
+  countRight: number;
+  countGap: number;
+  amount: string;
+  amountLeft: string;
+  amountRight: string;
+  amountGap: string;
+  failureRate: number;
+}
+
 interface Indicators {
   generatedAt: string;
   autoMatchRate: number;
   counts: { matched: number; discrepancy: number; unmatched: number; loaded: number };
   amounts?: { left: string; right: string; gap: string };
   volumeByCategory: CategoryIndicator[];
+  volumeByPortal: PortalIndicator[];
   avgLatencyDays: number | null;
   openDiscrepancies: number;
   avgResolutionHours: number | null;
@@ -135,7 +150,7 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Volumes et taux d’échec par canal</CardTitle>
+          <CardTitle className="text-base">Volumes et taux d’échec par moyen de paiement</CardTitle>
           <p className="text-xs text-muted-foreground">
             Périmètre : lignes traitées par le rapprochement (les lignes « à
             traiter » ne sont pas comptées ici).
@@ -146,7 +161,7 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Canal / catégorie</TableHead>
+                  <TableHead>Moyen de paiement</TableHead>
                   <TableHead className="text-right">Vol. gauche</TableHead>
                   <TableHead className="text-right">Vol. droite</TableHead>
                   <TableHead className="text-right">Vol. écarts</TableHead>
@@ -199,6 +214,82 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
                   <TableRow>
                     <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
                       Aucune donnée. Chargez des fichiers puis lancez un rapprochement.
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Volumes et taux d’échec par portail</CardTitle>
+          <p className="text-xs text-muted-foreground">
+            Portail d’accès (mobile, web, USSD…) — distinct du moyen de
+            paiement ci-dessus. Même périmètre : lignes traitées uniquement.
+          </p>
+        </CardHeader>
+        <CardContent>
+          <div className="rounded-lg border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Portail</TableHead>
+                  <TableHead className="text-right">Vol. gauche</TableHead>
+                  <TableHead className="text-right">Vol. droite</TableHead>
+                  <TableHead className="text-right">Vol. écarts</TableHead>
+                  <TableHead className="text-right">Montant gauche</TableHead>
+                  <TableHead className="text-right">Montant droite</TableHead>
+                  <TableHead className="text-right">Montant écarts</TableHead>
+                  <TableHead className="text-right">Taux d’échec</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(data?.volumeByPortal ?? []).map((p) => (
+                  <TableRow key={p.portal}>
+                    <TableCell>{p.portal}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {p.countLeft ?? 0}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {p.countRight ?? 0}
+                    </TableCell>
+                    <TableCell
+                      className={`text-right tabular-nums ${
+                        p.countGap ? 'text-warning' : ''
+                      }`}
+                    >
+                      {p.countGap ?? 0}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatFcfa(p.amountLeft ?? '0')}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatFcfa(p.amountRight ?? '0')}
+                    </TableCell>
+                    <TableCell
+                      className={`text-right tabular-nums ${
+                        p.amountGap && p.amountGap !== '0' ? 'text-warning' : ''
+                      }`}
+                    >
+                      {formatFcfa(p.amountGap ?? '0')}
+                    </TableCell>
+                    <TableCell
+                      className={`text-right tabular-nums ${
+                        p.failureRate >= 0.2 ? 'text-destructive' : ''
+                      }`}
+                    >
+                      {formatPercent(p.failureRate)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {(!data || data.volumeByPortal.length === 0) && (
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
+                      Aucune donnée de portail. Mappez la colonne « Portail »
+                      à l’import si votre fichier source la fournit.
                     </TableCell>
                   </TableRow>
                 )}

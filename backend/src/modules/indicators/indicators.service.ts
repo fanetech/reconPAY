@@ -24,6 +24,20 @@ export interface CategoryIndicator {
   failureRate: number; // part de lignes en écart [0..1]
 }
 
+/** Même structure que CategoryIndicator, ventilée par portail d'accès plutôt que par moyen de paiement. */
+export interface PortalIndicator {
+  portal: string;
+  count: number;
+  countLeft: number;
+  countRight: number;
+  countGap: number;
+  amount: string;
+  amountLeft: string;
+  amountRight: string;
+  amountGap: string;
+  failureRate: number;
+}
+
 export interface CampaignIndicators {
   campaignId: string;
   generatedAt: string;
@@ -40,6 +54,7 @@ export interface CampaignIndicators {
     gap: string; // montant des lignes en écart (DISCREPANCY)
   };
   volumeByCategory: CategoryIndicator[];
+  volumeByPortal: PortalIndicator[];
   avgLatencyDays: number | null; // délai moyen gauche↔droite des paires rapprochées
   openDiscrepancies: number;
   avgResolutionHours: number | null; // délai moyen de traitement des écarts clos
@@ -148,6 +163,37 @@ export class IndicatorsService {
       ORDER BY count DESC
     `);
 
+    // Même ventilation, par portail d'accès (mobile/web/USSD) plutôt que par
+    // moyen de paiement — même périmètre (lignes traitées uniquement).
+    const portalRows = await this.prisma.$queryRaw<
+      Array<{
+        portal: string;
+        count: bigint;
+        count_left: bigint;
+        count_right: bigint;
+        amount: bigint;
+        amount_left: bigint;
+        amount_right: bigint;
+        amount_gap: bigint;
+        failed: bigint;
+      }>
+    >(Prisma.sql`
+      SELECT COALESCE("portal", 'Sans portail') AS portal,
+             COUNT(*)::bigint AS count,
+             COUNT(*) FILTER (WHERE "side" = 'LEFT')::bigint AS count_left,
+             COUNT(*) FILTER (WHERE "side" = 'RIGHT')::bigint AS count_right,
+             COALESCE(SUM("amount"), 0)::bigint AS amount,
+             COALESCE(SUM("amount") FILTER (WHERE "side" = 'LEFT'), 0)::bigint AS amount_left,
+             COALESCE(SUM("amount") FILTER (WHERE "side" = 'RIGHT'), 0)::bigint AS amount_right,
+             COALESCE(SUM("amount") FILTER (WHERE "status" = 'DISCREPANCY'), 0)::bigint AS amount_gap,
+             COUNT(*) FILTER (WHERE "status" = 'DISCREPANCY')::bigint AS failed
+      FROM "LedgerEntry"
+      WHERE "campaignId" = ${campaignId}
+        AND "status" IN ('MATCHED', 'DISCREPANCY', 'UNMATCHED')
+      GROUP BY 1
+      ORDER BY count DESC
+    `);
+
     // Totaux globaux par côté + montant des écarts (même périmètre : traité).
     const totalsRows = await this.prisma.$queryRaw<
       Array<{ amount_left: bigint; amount_right: bigint; amount_gap: bigint }>
@@ -200,6 +246,19 @@ export class IndicatorsService {
       },
       volumeByCategory: categoryRows.map((r) => ({
         category: r.category,
+        count: Number(r.count),
+        countLeft: Number(r.count_left),
+        countRight: Number(r.count_right),
+        countGap: Number(r.failed),
+        amount: r.amount.toString(),
+        amountLeft: r.amount_left.toString(),
+        amountRight: r.amount_right.toString(),
+        amountGap: r.amount_gap.toString(),
+        failureRate:
+          Number(r.count) > 0 ? round(Number(r.failed) / Number(r.count)) : 0,
+      })),
+      volumeByPortal: portalRows.map((r) => ({
+        portal: r.portal,
         count: Number(r.count),
         countLeft: Number(r.count_left),
         countRight: Number(r.count_right),

@@ -16,7 +16,8 @@ export interface NormalizedEntry {
   amount: bigint;
   currency: string;
   valueDate: Date;
-  category: string | null;
+  category: string | null; // moyen de paiement
+  portal: string | null; // portail d'accès (mobile, web, USSD...)
   counterparty: string | null;
   label: string | null;
   matchingKey: string;
@@ -85,7 +86,11 @@ export function guessMapping(headers: string[]): ColumnMapping {
     currency: find(['currency', 'devise']),
     valueDate: find(['date', 'value_date', 'date_oper', 'date_regl']),
     counterparty: find(['partner', 'operateur', 'partenaire', 'merchant', 'marchand']),
+    // Moyen de paiement (Orange, Moov...) — distinct du portail d'accès ci-dessous.
     category: find(['channel', 'canal', 'category', 'categorie']),
+    // Portail d'accès (mobile, web, USSD...) — heuristique séparée pour ne
+    // jamais deviner la même colonne source que le moyen de paiement.
+    portal: find(['portal', 'portail', 'device', 'ussd']),
     label: find(['label', 'libelle', 'statut', 'status']),
   };
 }
@@ -153,6 +158,7 @@ export function normalizeRows(
       currency: get(row, mapping.currency) ?? 'XOF',
       valueDate,
       category: get(row, mapping.category) ?? null,
+      portal: get(row, mapping.portal) ?? null,
       counterparty: get(row, mapping.counterparty) ?? null,
       label: get(row, mapping.label) ?? null,
       matchingKey: key,

@@ -122,7 +122,7 @@ export function MatchManager({ campaignId }: { campaignId: string }) {
                   <SelectItem value={ALL}>Global (tout le registre)</SelectItem>
                   {categories.map((c) => (
                     <SelectItem key={c} value={c}>
-                      Canal : {c}
+                      Moyen de paiement : {c}
                     </SelectItem>
                   ))}
                 </SelectContent>

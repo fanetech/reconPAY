@@ -121,7 +121,7 @@ export function explain(
   const target = category
     ? rule.metric === 'partnerOutstandingDays'
       ? ` du partenaire ${category}`
-      : ` du canal ${category}`
+      : ` du moyen de paiement ${category}`
     : '';
   return (
     `${METRIC_LABEL[rule.metric]}${target} à ${formatValue(rule.metric, observed)} ` +
