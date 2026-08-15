@@ -43,7 +43,7 @@ export default async function AuditPage() {
     <AppShell>
       <PageHeader
         title="Piste d'audit"
-        description="Journal inaltérable des actions sensibles (RG-08, RG-13)."
+        description="Journal inaltérable des actions sensibles."
       />
       <div className="p-8">
         <div className="rounded-lg border">

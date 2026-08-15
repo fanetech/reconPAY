@@ -98,7 +98,7 @@ export function RuleManager({ rules }: { rules: Rule[] }) {
       <div>
         <h2 className="text-lg font-semibold">Règles & seuils</h2>
         <p className="text-sm text-muted-foreground">
-          Paramétrage des règles métier sans modification du code (ENF-15).
+          Paramétrage des règles métier.
         </p>
       </div>
 

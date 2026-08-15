@@ -78,8 +78,7 @@ export function AlertsPanel({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          Alertes générées par le moteur de règles et de seuils — le système
-          détecte et alerte, l’humain qualifie et décide (RG-10).
+          Alertes générées par le moteur de règles et de seuils.
         </p>
         {canAct && (
           <div className="flex items-center gap-2">

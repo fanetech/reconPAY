@@ -265,7 +265,7 @@ function FormMode({
         </div>
         <Toggle
           label="Suggestions par similarité"
-          hint="Propose, au besoin, des appariements scorés sur les lignes non rapprochées (l’humain confirme — RG-10)."
+          hint="Propose, au besoin, des appariements scorés sur les lignes non rapprochées (l’humain confirme)."
           checked={(data.assist ?? data.aiAssist) !== false}
           onChange={(v) => patch({ assist: v })}
         />
@@ -315,7 +315,7 @@ function FormMode({
         </div>
         <Toggle
           label="Tenir compte des frais"
-          hint="Une commission/frais connue n’est pas un écart (RG-02)."
+          hint="Une commission/frais connue n’est pas un écart."
           checked={data.considerFees !== false}
           onChange={(v) => patch({ considerFees: v })}
         />
@@ -339,7 +339,7 @@ function FormMode({
           <div className="flex items-end">
             <Toggle
               label="Jours ouvrés uniquement"
-              hint="Ne compter que les jours ouvrés (RG-03)."
+              hint="Ne compter que les jours ouvrés."
               checked={dateWindow.businessDays !== false}
               onChange={(v) =>
                 patch({ dateWindow: { ...dateWindow, businessDays: v } })
@@ -375,7 +375,7 @@ function FormMode({
           <div className="space-y-2">
             <Toggle
               label="Unicité du rapprochement"
-              hint="Une ligne rapprochée n’est pas réutilisée (RG-05)."
+              hint="Une ligne rapprochée n’est pas réutilisée."
               checked={data.uniqueMatch !== false}
               onChange={(v) => patch({ uniqueMatch: v })}
             />
@@ -459,7 +459,7 @@ function RulesHelp() {
     {
       key: 'assist',
       label: 'Suggestions par similarité',
-      desc: 'Suggestions d’appariements (références proches + montants voisins) au besoin sur les lignes non rapprochées. L’humain valide (RG-10).',
+      desc: 'Suggestions d’appariements (références proches + montants voisins) au besoin sur les lignes non rapprochées. L’humain valide.',
     },
     {
       key: 'stripPrefixes',
@@ -479,7 +479,7 @@ function RulesHelp() {
     {
       key: 'considerFees',
       label: 'Tenir compte des frais',
-      desc: "Compare le montant brut : une commission/frais connue n'est pas considérée comme un écart (RG-02).",
+      desc: "Compare le montant brut : une commission/frais connue n'est pas considérée comme un écart.",
     },
     {
       key: 'dateWindow',
@@ -494,7 +494,7 @@ function RulesHelp() {
     {
       key: 'uniqueMatch',
       label: 'Unicité',
-      desc: 'Une ligne déjà rapprochée ne peut pas être réutilisée (RG-05).',
+      desc: 'Une ligne déjà rapprochée ne peut pas être réutilisée.',
     },
     {
       key: 'detectDuplicates',
