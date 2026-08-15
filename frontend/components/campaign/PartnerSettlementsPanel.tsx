@@ -145,7 +145,7 @@ export function PartnerSettlementsPanel({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Moyen de paiement</TableHead>
+                  <TableHead>Canal</TableHead>
                   <TableHead className="text-right">Dû</TableHead>
                   <TableHead className="text-right">Versé</TableHead>
                   <TableHead className="text-right">Reste</TableHead>
@@ -334,7 +334,7 @@ function PartnerCard({
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label className="text-xs text-muted-foreground">Moyen de paiement</Label>
+                    <Label className="text-xs text-muted-foreground">Canal</Label>
                     <Select
                       value={form.category}
                       onValueChange={(v) => setForm({ ...form, category: v })}
@@ -401,7 +401,7 @@ function PartnerCard({
                 <TableRow>
                   <TableHead>Date</TableHead>
                   <TableHead className="text-right">Montant</TableHead>
-                  <TableHead>Moyen de paiement</TableHead>
+                  <TableHead>Canal</TableHead>
                   <TableHead>Référence</TableHead>
                   <TableHead>Commentaire</TableHead>
                 </TableRow>

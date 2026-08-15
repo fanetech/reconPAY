@@ -123,7 +123,7 @@ export function AlertsPanel({
                     {a.scope === 'CAMPAIGN'
                       ? 'Campagne'
                       : a.scope === 'CHANNEL'
-                        ? `Moyen de paiement ${String(ctx.category ?? ctx.channelCode ?? a.targetId)}`
+                        ? `Canal ${String(ctx.category ?? ctx.channelCode ?? a.targetId)}`
                         : a.scope === 'SOURCE'
                           ? `Partenaire ${String(ctx.sourceLabel ?? a.targetId)}`
                           : `Contrepartie ${String(ctx.merchantExternalId ?? a.targetId)}`}

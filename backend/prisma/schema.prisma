@@ -378,7 +378,7 @@ model LedgerEntry {
   currency     String       @default("XOF")
   valueDate    DateTime
   category     String? // moyen de paiement (Orange, Moov, Telecel, Sank, Coris...)
-  portal       String? // portail d'accès (mobile, web, USSD...)
+  portal       String? // plateforme de paiement (mobile, web, USSD...)
   counterparty String?
   label        String?
   status       LedgerStatus @default(STAGED)

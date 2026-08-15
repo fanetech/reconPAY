@@ -24,7 +24,7 @@ export interface CategoryIndicator {
   failureRate: number; // part de lignes en écart [0..1]
 }
 
-/** Même structure que CategoryIndicator, ventilée par portail d'accès plutôt que par moyen de paiement. */
+/** Même structure que CategoryIndicator, ventilée par plateforme de paiement plutôt que par canal. */
 export interface PortalIndicator {
   portal: string;
   count: number;
@@ -163,8 +163,8 @@ export class IndicatorsService {
       ORDER BY count DESC
     `);
 
-    // Même ventilation, par portail d'accès (mobile/web/USSD) plutôt que par
-    // moyen de paiement — même périmètre (lignes traitées uniquement).
+    // Même ventilation, par plateforme de paiement (mobile/web/USSD) plutôt
+    // que par canal — même périmètre (lignes traitées uniquement).
     const portalRows = await this.prisma.$queryRaw<
       Array<{
         portal: string;
@@ -178,7 +178,7 @@ export class IndicatorsService {
         failed: bigint;
       }>
     >(Prisma.sql`
-      SELECT COALESCE("portal", 'Sans portail') AS portal,
+      SELECT COALESCE("portal", 'Sans plateforme de paiement') AS portal,
              COUNT(*)::bigint AS count,
              COUNT(*) FILTER (WHERE "side" = 'LEFT')::bigint AS count_left,
              COUNT(*) FILTER (WHERE "side" = 'RIGHT')::bigint AS count_right,

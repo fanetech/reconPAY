@@ -27,7 +27,7 @@ interface CategoryIndicator {
   failureRate: number;
 }
 
-/** Même structure que CategoryIndicator, ventilée par portail d'accès (mobile/web/USSD). */
+/** Même structure que CategoryIndicator, ventilée par plateforme de paiement (mobile/web/USSD). */
 interface PortalIndicator {
   portal: string;
   count: number;
@@ -150,7 +150,7 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Volumes et taux d’échec par moyen de paiement</CardTitle>
+          <CardTitle className="text-base">Volumes et taux d’échec par canal</CardTitle>
           <p className="text-xs text-muted-foreground">
             Périmètre : lignes traitées par le rapprochement (les lignes « à
             traiter » ne sont pas comptées ici).
@@ -161,7 +161,7 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Moyen de paiement</TableHead>
+                  <TableHead>Canal</TableHead>
                   <TableHead className="text-right">Vol. gauche</TableHead>
                   <TableHead className="text-right">Vol. droite</TableHead>
                   <TableHead className="text-right">Vol. écarts</TableHead>
@@ -225,10 +225,10 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Volumes et taux d’échec par portail</CardTitle>
+          <CardTitle className="text-base">Volumes et taux d’échec par plateforme de paiement</CardTitle>
           <p className="text-xs text-muted-foreground">
-            Portail d’accès (mobile, web, USSD…) — distinct du moyen de
-            paiement ci-dessus. Même périmètre : lignes traitées uniquement.
+            Plateforme de paiement (mobile, web, USSD…) — distincte du canal
+            ci-dessus. Même périmètre : lignes traitées uniquement.
           </p>
         </CardHeader>
         <CardContent>
@@ -236,7 +236,7 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Portail</TableHead>
+                  <TableHead>Plateforme de paiement</TableHead>
                   <TableHead className="text-right">Vol. gauche</TableHead>
                   <TableHead className="text-right">Vol. droite</TableHead>
                   <TableHead className="text-right">Vol. écarts</TableHead>
@@ -288,8 +288,9 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
                 {(!data || data.volumeByPortal.length === 0) && (
                   <TableRow>
                     <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
-                      Aucune donnée de portail. Mappez la colonne « Portail »
-                      à l’import si votre fichier source la fournit.
+                      Aucune donnée de plateforme de paiement. Mappez la
+                      colonne « Plateforme de paiement » à l’import si votre
+                      fichier source la fournit.
                     </TableCell>
                   </TableRow>
                 )}

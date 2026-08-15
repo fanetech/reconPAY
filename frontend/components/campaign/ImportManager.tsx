@@ -68,8 +68,8 @@ interface ColumnMapping {
   amount?: string;
   currency?: string;
   valueDate?: string;
-  category?: string; // moyen de paiement (Orange, Moov, Telecel, Sank, Coris...)
-  portal?: string; // portail d'accès (mobile, web, USSD...)
+  category?: string; // canal (Orange, Moov, Telecel, Sank, Coris...)
+  portal?: string; // plateforme de paiement (mobile, web, USSD...)
   counterparty?: string;
   label?: string;
 }
@@ -90,8 +90,8 @@ const MAPPING_FIELDS: Array<{ key: keyof ColumnMapping; label: string; required?
   { key: 'amount', label: 'Montant', required: true },
   { key: 'valueDate', label: 'Date de valeur', required: true },
   { key: 'currency', label: 'Devise' },
-  { key: 'category', label: 'Moyen de paiement' },
-  { key: 'portal', label: 'Portail (mobile, web, USSD…)' },
+  { key: 'category', label: 'Canal' },
+  { key: 'portal', label: 'Plateforme de paiement (mobile, web, USSD…)' },
   { key: 'counterparty', label: 'Contrepartie' },
   { key: 'label', label: 'Statut / libellé' },
 ];
