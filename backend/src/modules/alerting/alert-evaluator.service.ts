@@ -138,7 +138,8 @@ export class AlertEvaluatorService {
             windowMinutes: c.rule.windowMinutes ?? 0,
             category: c.category ?? null,
             explanation: explain(c.rule, c.observed, c.category),
-            ...(c.rule.metric === 'partnerOutstandingDays'
+            ...(c.rule.metric === 'partnerOutstandingDays' ||
+            c.rule.metric === 'partnerOutstandingAmount'
               ? { sourceLabel: c.category }
               : {}),
           } as Prisma.InputJsonValue,
@@ -188,6 +189,23 @@ export class AlertEvaluatorService {
           rule,
           observed: b.outstandingDays,
           category: b.sourceLabel, // porte le libellé lisible du partenaire
+        }));
+    }
+
+    // Montant restant dû par partenaire. `outstanding` est un BigInt
+    // sérialisé : converti en Number pour la comparaison au seuil (les
+    // montants FCFA restent très en deçà de la limite de précision).
+    if (rule.metric === 'partnerOutstandingAmount') {
+      const balances = await this.settlements.listBalances(campaignId);
+      return balances
+        .map((b) => ({ balance: b, amount: Number(b.outstanding) }))
+        .filter(({ amount }) => compare(amount, rule.operator, rule.threshold))
+        .map(({ balance, amount }) => ({
+          scope: AlertScope.SOURCE,
+          targetId: balance.sourceId,
+          rule,
+          observed: amount,
+          category: balance.sourceLabel,
         }));
     }
 

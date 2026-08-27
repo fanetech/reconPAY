@@ -44,6 +44,7 @@ const METRIC_LABEL: Record<string, string> = {
   openDiscrepancies: 'Écarts ouverts',
   avgLatencyDays: 'Latence moyenne',
   partnerOutstandingDays: 'Retard de versement partenaire',
+  partnerOutstandingAmount: 'Montant non versé par un partenaire',
 };
 
 /** Échappe les valeurs interpolées dans le HTML de l'email. */

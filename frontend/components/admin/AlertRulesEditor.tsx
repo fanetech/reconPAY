@@ -19,7 +19,8 @@ type AlertMetric =
   | 'failureRateByCategory'
   | 'openDiscrepancies'
   | 'avgLatencyDays'
-  | 'partnerOutstandingDays';
+  | 'partnerOutstandingDays'
+  | 'partnerOutstandingAmount';
 
 type AlertOperator = 'GT' | 'GTE' | 'LT' | 'LTE' | 'EQ';
 type AlertSeverity = 'INFO' | 'WARNING' | 'CRITICAL';
@@ -45,6 +46,7 @@ const METRIC_LABEL: Record<AlertMetric, string> = {
   openDiscrepancies: 'Écarts ouverts',
   avgLatencyDays: 'Latence moyenne (jours)',
   partnerOutstandingDays: 'Retard de versement partenaire (jours)',
+  partnerOutstandingAmount: 'Montant non versé par un partenaire (FCFA)',
 };
 
 const OPERATOR_LABEL: Record<AlertOperator, string> = {

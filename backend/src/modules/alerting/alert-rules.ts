@@ -13,7 +13,8 @@ export type AlertMetric =
   | 'failureRateByCategory' // taux d'échec par canal/catégorie [0..1]
   | 'openDiscrepancies' // nombre d'écarts ouverts
   | 'avgLatencyDays' // latence moyenne gauche↔droite (jours)
-  | 'partnerOutstandingDays'; // retard (jours) sur le reste à recevoir d'un partenaire (source RIGHT)
+  | 'partnerOutstandingDays' // retard (jours) sur le reste à recevoir d'un partenaire (source RIGHT)
+  | 'partnerOutstandingAmount'; // montant non versé (FCFA) restant dû par un partenaire
 
 export interface AlertRule {
   metric: AlertMetric;
@@ -68,6 +69,8 @@ export const DEFAULT_ALERT_RULES: AlertRule[] = [
   { metric: 'avgLatencyDays', operator: 'GT', threshold: 2, severity: AlertSeverity.INFO, recipientRoles: [] },
   { metric: 'partnerOutstandingDays', operator: 'GT', threshold: 7, severity: AlertSeverity.WARNING, recipientRoles: RECIPIENTS_WARNING },
   { metric: 'partnerOutstandingDays', operator: 'GT', threshold: 15, severity: AlertSeverity.CRITICAL, recipientRoles: RECIPIENTS_CRITICAL },
+  { metric: 'partnerOutstandingAmount', operator: 'GT', threshold: 1000000, severity: AlertSeverity.WARNING, recipientRoles: RECIPIENTS_WARNING },
+  { metric: 'partnerOutstandingAmount', operator: 'GT', threshold: 5000000, severity: AlertSeverity.CRITICAL, recipientRoles: RECIPIENTS_CRITICAL },
 ];
 
 export function compare(
@@ -103,13 +106,23 @@ const METRIC_LABEL: Record<AlertMetric, string> = {
   openDiscrepancies: "Écarts ouverts",
   avgLatencyDays: 'Latence moyenne (jours)',
   partnerOutstandingDays: 'Retard de versement partenaire (jours)',
+  partnerOutstandingAmount: 'Montant non versé par un partenaire',
 };
 
 const isRate = (m: AlertMetric): boolean =>
   m === 'autoMatchRate' || m === 'failureRateByCategory';
 
+/** Métriques exprimées en FCFA (montants entiers, sans décimales). */
+const isAmount = (m: AlertMetric): boolean => m === 'partnerOutstandingAmount';
+
+/** Métriques portant sur un partenaire (source RIGHT) plutôt qu'un canal. */
+const isPartnerScoped = (m: AlertMetric): boolean =>
+  m === 'partnerOutstandingDays' || m === 'partnerOutstandingAmount';
+
 function formatValue(metric: AlertMetric, v: number): string {
-  return isRate(metric) ? `${Math.round(v * 1000) / 10} %` : String(v);
+  if (isRate(metric)) return `${Math.round(v * 1000) / 10} %`;
+  if (isAmount(metric)) return `${Math.round(v).toLocaleString('fr-FR')} FCFA`;
+  return String(v);
 }
 
 /** Explication lisible d'une alerte (affichée telle quelle dans l'UI). */
@@ -119,7 +132,7 @@ export function explain(
   category?: string,
 ): string {
   const target = category
-    ? rule.metric === 'partnerOutstandingDays'
+    ? isPartnerScoped(rule.metric)
       ? ` du partenaire ${category}`
       : ` du canal ${category}`
     : '';

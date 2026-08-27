@@ -50,6 +50,7 @@ const METRIC_LABEL: Record<string, string> = {
   openDiscrepancies: 'Écarts ouverts',
   avgLatencyDays: 'Latence moyenne',
   partnerOutstandingDays: 'Retard de versement partenaire',
+  partnerOutstandingAmount: 'Montant non versé par un partenaire',
 };
 
 /** Historique des notifications envoyées, filtrable par campagne. */
