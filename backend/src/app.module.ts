@@ -9,6 +9,7 @@ import { HealthModule } from './modules/health/health.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AlertingModule } from './modules/alerting/alerting.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
 import { IndicatorsModule } from './modules/indicators/indicators.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { ReportsModule } from './modules/reports/reports.module';
@@ -28,6 +29,7 @@ import { AuditInterceptor } from './common/interceptors/audit.interceptor';
     AuthModule,
     HealthModule,
     AlertingModule,
+    NotificationsModule,
     IndicatorsModule,
     DashboardModule,
     ReportsModule,

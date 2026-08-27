@@ -39,9 +39,21 @@ export class MailService implements OnModuleInit {
     });
   }
 
-  /** Envoie un email texte/HTML ; échec silencieux (loggé), jamais d'exception propagée. */
-  async send(to: string[], subject: string, html: string): Promise<void> {
-    if (!this.transporter || to.length === 0) return;
+  /**
+   * Envoie un email texte/HTML. Ne lève jamais d'exception : le résultat est
+   * retourné pour être journalisé par l'appelant (historique des envois).
+   */
+  async send(
+    to: string[],
+    subject: string,
+    html: string,
+  ): Promise<{ sent: boolean; error?: string }> {
+    if (!this.transporter) {
+      return { sent: false, error: 'Aucun serveur SMTP configuré.' };
+    }
+    if (to.length === 0) {
+      return { sent: false, error: 'Aucun destinataire.' };
+    }
     try {
       await this.transporter.sendMail({
         from: this.from,
@@ -49,10 +61,11 @@ export class MailService implements OnModuleInit {
         subject,
         html,
       });
+      return { sent: true };
     } catch (e) {
-      this.logger.warn(
-        `Échec d'envoi d'email (${subject}): ${e instanceof Error ? e.message : e}`,
-      );
+      const error = e instanceof Error ? e.message : String(e);
+      this.logger.warn(`Échec d'envoi d'email (${subject}): ${error}`);
+      return { sent: false, error };
     }
   }
 }

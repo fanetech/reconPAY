@@ -147,6 +147,7 @@ model Organization {
   campaigns   Campaign[]
   ruleConfigs RuleConfig[]
   auditLogs   AuditLog[]
+  notificationLogs NotificationLog[]
 }
 
 model User {
@@ -223,6 +224,30 @@ model Alert {
   @@index([severity])
   @@index([status])
   @@index([detectedAt])
+}
+
+// Trace des notifications réellement envoyées (historique consultable).
+// Conservée même si l'alerte d'origine est recalculée/supprimée : c'est un
+// journal d'envoi, pas un miroir de l'état courant des alertes.
+model NotificationLog {
+  id             String        @id @default(uuid())
+  organizationId String
+  campaignId     String?
+  campaignName   String? // dénormalisé : l'historique survit à la suppression de la campagne
+  channel        String        @default("EMAIL") // canal d'envoi (EMAIL ; SMS en perspective)
+  severity       AlertSeverity
+  metric         String
+  targetLabel    String? // canal/partenaire concerné, tel qu'affiché
+  subject        String
+  recipients     String[] // adresses destinataires au moment de l'envoi
+  status         String        @default("SENT") // SENT | FAILED
+  errorMessage   String? // motif en cas d'échec
+  sentAt         DateTime      @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId, sentAt])
+  @@index([campaignId])
 }
 
 // Règles de matching & seuils paramétrables (ENF-15), par structure.

@@ -8,6 +8,7 @@ import {
   Scale,
   AlertTriangle,
   Bell,
+  Mail,
   ScrollText,
   Settings,
   LogOut,
@@ -33,6 +34,12 @@ const NAV: NavItem[] = [
   { href: '/dashboard', label: 'Tableau de bord', icon: LayoutDashboard },
   { href: '/campaigns', label: 'Campagnes', icon: FolderKanban },
   { href: '/alerts', label: 'Alertes', icon: Bell },
+  {
+    href: '/notifications',
+    label: 'Notifications',
+    icon: Mail,
+    roles: ['SUPERVISOR', 'ADMIN'],
+  },
   {
     href: '/audit',
     label: 'Audit',
