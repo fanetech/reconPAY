@@ -7,7 +7,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RulesEditor } from '@/components/campaign/RulesEditor';
 import { ImportManager } from '@/components/campaign/ImportManager';
 import { MatchManager } from '@/components/campaign/MatchManager';
-import { ValidationExport } from '@/components/campaign/ValidationExport';
 import { ManualMatch } from '@/components/campaign/ManualMatch';
 import { AlertsPanel } from '@/components/campaign/AlertsPanel';
 import { IndicatorsPanel } from '@/components/campaign/IndicatorsPanel';
@@ -87,9 +86,6 @@ export default async function CampaignDetailPage({
           </TabsContent>
           <TabsContent value="match">
             <div className="space-y-6">
-              {c.type === 'VALIDATION_EXPORT' && (
-                <ValidationExport campaignId={c.id} />
-              )}
               {/* Rapprochement automatique (run, stats, écarts détaillés + export). */}
               <MatchManager campaignId={c.id} />
               {/* Appariement manuel + suggestions par similarité sur les lignes non résolues. */}

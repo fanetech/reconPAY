@@ -1,6 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import {
-  CampaignType,
   LedgerSide,
   LedgerStatus,
   MatchMode,
@@ -11,7 +10,6 @@ import { MatchingRules } from './rules/default-rules';
 import {
   EntryLite,
   MatchOutcome,
-  runExternalValidation,
   runMatching,
 } from './matching/campaign-matcher';
 import { suggestPairs } from './matching/similarity.util';
@@ -116,12 +114,7 @@ export class MatchService {
     const left = entries.filter((e) => e.side === LedgerSide.LEFT) as EntryLite[];
     const right = entries.filter((e) => e.side === LedgerSide.RIGHT) as EntryLite[];
 
-    // Le type de campagne choisit le moteur. VALIDATION_EXPORT n'a pas de RIGHT
-    // (validation directe, cf. validateExport()).
-    const outcome: MatchOutcome =
-      campaign.type === CampaignType.EXTERNAL_VALIDATION
-        ? runExternalValidation(left, right, rules)
-        : runMatching(left, right, rules);
+    const outcome: MatchOutcome = runMatching(left, right, rules);
 
     const run = await this.prisma.matchRun.create({
       data: {
@@ -299,124 +292,6 @@ export class MatchService {
   async exportDiscrepanciesExcel(campaignId: string): Promise<Buffer> {
     const { header, rows } = await this.discrepancyTable(campaignId);
     return toExcel('Écarts', header, rows);
-  }
-
-  /**
-   * Validation (type VALIDATION_EXPORT) : marque MATCHED les LEFT qui passent
-   * les critères de validation, DISCREPANCY ceux qui nécessitent une revue
-   * (montant > seuil ou score de risque élevé). RG-10 : pas d'action auto
-   * irréversible, l'humain exporte ensuite.
-   */
-  async validate(campaignId: string, userId?: string) {
-    const campaign = await this.prisma.campaign.findUnique({
-      where: { id: campaignId },
-    });
-    if (!campaign) throw new NotFoundException('Campagne introuvable.');
-    const rules = campaign.rules as unknown as MatchingRules;
-    const maxAmount = rules.validation?.maxAmount ?? Number.MAX_SAFE_INTEGER;
-    const riskThreshold = rules.validation?.riskScoreThreshold ?? 1;
-
-    const entries = await this.prisma.ledgerEntry.findMany({
-      where: {
-        campaignId,
-        side: LedgerSide.LEFT,
-        status: { in: [LedgerStatus.LOADED, LedgerStatus.UNMATCHED] },
-      },
-      select: { id: true, amount: true, riskScore: true },
-    });
-
-    const validIds: string[] = [];
-    const reviewIds: string[] = [];
-    for (const e of entries) {
-      const risky = (e.riskScore ?? 0) >= riskThreshold;
-      const tooBig = Number(e.amount) > maxAmount;
-      if (risky || tooBig) reviewIds.push(e.id);
-      else validIds.push(e.id);
-    }
-
-    await this.prisma.$transaction(async (tx) => {
-      if (validIds.length > 0) {
-        await tx.ledgerEntry.updateMany({
-          where: { id: { in: validIds } },
-          data: { status: LedgerStatus.MATCHED },
-        });
-      }
-      if (reviewIds.length > 0) {
-        await tx.ledgerEntry.updateMany({
-          where: { id: { in: reviewIds } },
-          data: { status: LedgerStatus.DISCREPANCY },
-        });
-        await tx.campaignDiscrepancy.createMany({
-          data: reviewIds.map((id) => ({
-            campaignId,
-            leftEntryId: id,
-            type: 'OTHER' as const,
-            suggestedType: 'OTHER' as const,
-            comment: 'Revue manuelle requise avant export (seuil/risque).',
-          })),
-        });
-      }
-    });
-
-    await this.prisma.matchRun.create({
-      data: {
-        campaignId,
-        mode: MatchMode.GLOBAL,
-        rulesSnapshot: rules as unknown as Prisma.InputJsonValue,
-        matchedCount: validIds.length,
-        discrepancyCount: reviewIds.length,
-        autoMatchRate:
-          entries.length > 0 ? validIds.length / entries.length : 0,
-        triggeredBy: userId ?? null,
-        finishedAt: new Date(),
-      },
-    });
-    await this.prisma.campaign.update({
-      where: { id: campaignId },
-      data: { status: 'REVIEW' },
-    });
-
-    return { validated: validIds.length, toReview: reviewIds.length };
-  }
-
-  /** Données tabulaires de la liste validée (entrées MATCHED). */
-  private async validatedTable(
-    campaignId: string,
-  ): Promise<{ header: string[]; rows: (string | number)[][] }> {
-    const entries = await this.prisma.ledgerEntry.findMany({
-      where: { campaignId, side: LedgerSide.LEFT, status: LedgerStatus.MATCHED },
-      orderBy: { valueDate: 'asc' },
-      select: {
-        externalRef: true,
-        amount: true,
-        currency: true,
-        valueDate: true,
-        counterparty: true,
-        category: true,
-      },
-    });
-    const header = ['REFERENCE', 'AMOUNT', 'CURRENCY', 'VALUE_DATE', 'COUNTERPARTY', 'CATEGORY'];
-    const rows = entries.map((r) => [
-      r.externalRef,
-      Number(r.amount),
-      r.currency,
-      r.valueDate.toISOString(),
-      r.counterparty ?? '',
-      r.category ?? '',
-    ]);
-    return { header, rows };
-  }
-
-  /** Exporte la liste validée en CSV. */
-  async exportValidated(campaignId: string): Promise<string> {
-    const { header, rows } = await this.validatedTable(campaignId);
-    return toCsv(header, rows);
-  }
-
-  /** Exporte la liste validée en Excel. */
-  async exportValidatedExcel(campaignId: string): Promise<Buffer> {
-    const { header, rows } = await this.validatedTable(campaignId);
-    return toExcel('Liste validée', header, rows);
   }
 
   // ─────────────── Mode un à un (appariement manuel) ───────────────

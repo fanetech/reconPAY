@@ -43,13 +43,6 @@ export interface MatchingRules {
   // ---- Spécifiques (présentes selon le type) ----
   detectDuplicates?: boolean; // TRANSACTION_SETTLEMENT
   allowPartialCapture?: boolean; // TRANSACTION_PAYMENT
-  statusMapping?: Record<string, string>; // EXTERNAL_VALIDATION : interne -> externe attendu
-  validation?: {
-    maxAmount?: number; // VALIDATION_EXPORT : montant max auto-validable
-    requireNoAnomaly: boolean;
-    riskScoreThreshold: number; // au-delà → revue humaine obligatoire
-    exportFormat: 'CSV' | 'EXCEL' | 'PDF';
-  };
 }
 
 const COMMON: MatchingRules = {
@@ -79,23 +72,6 @@ export function defaultRulesFor(type: CampaignType): MatchingRules {
         ...COMMON,
         matchKeyFields: ['externalRef'],
         allowPartialCapture: true,
-      };
-    case CampaignType.EXTERNAL_VALIDATION:
-      return {
-        ...COMMON,
-        amountTolerance: { mode: 'EXACT', value: 0 },
-        statusMapping: { CAPTURED: 'SETTLED', AUTHORIZED: 'CAPTURED' },
-      };
-    case CampaignType.VALIDATION_EXPORT:
-      return {
-        ...COMMON,
-        cardinality: 'ONE_TO_ONE',
-        validation: {
-          maxAmount: 1_000_000,
-          requireNoAnomaly: true,
-          riskScoreThreshold: 0.7,
-          exportFormat: 'EXCEL',
-        },
       };
     default:
       return COMMON;

@@ -81,8 +81,6 @@ enum AlertStatus {
 enum CampaignType {
   TRANSACTION_SETTLEMENT
   TRANSACTION_PAYMENT
-  EXTERNAL_VALIDATION
-  VALIDATION_EXPORT
 }
 
 enum CampaignStatus {

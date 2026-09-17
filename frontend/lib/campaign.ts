@@ -2,9 +2,7 @@
 
 export type CampaignType =
   | 'TRANSACTION_SETTLEMENT'
-  | 'TRANSACTION_PAYMENT'
-  | 'EXTERNAL_VALIDATION'
-  | 'VALIDATION_EXPORT';
+  | 'TRANSACTION_PAYMENT';
 
 export type CampaignStatus =
   | 'DRAFT'
@@ -17,8 +15,6 @@ export type CampaignStatus =
 export const CAMPAIGN_TYPE_LABEL: Record<CampaignType, string> = {
   TRANSACTION_SETTLEMENT: 'Transaction ↔ Règlement',
   TRANSACTION_PAYMENT: 'Transaction ↔ Paiement',
-  EXTERNAL_VALIDATION: 'Validation externe',
-  VALIDATION_EXPORT: 'Validation & export',
 };
 
 export const CAMPAIGN_TYPE_DESC: Record<CampaignType, string> = {
@@ -26,10 +22,6 @@ export const CAMPAIGN_TYPE_DESC: Record<CampaignType, string> = {
     'Rapprocher les transactions internes avec les règlements partenaires.',
   TRANSACTION_PAYMENT:
     'Rapprocher les transactions avec les paiements reçus.',
-  EXTERNAL_VALIDATION:
-    'Corriger les transactions et valider depuis un système externe.',
-  VALIDATION_EXPORT:
-    'Valider une liste de transactions puis l’exporter.',
 };
 
 export const CAMPAIGN_STATUS_LABEL: Record<CampaignStatus, string> = {

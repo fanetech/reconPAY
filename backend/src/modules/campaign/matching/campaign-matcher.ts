@@ -15,7 +15,7 @@ export interface EntryLite {
   amount: bigint;
   valueDate: Date;
   category: string | null;
-  label: string | null; // statut métier (ex. CAPTURED) — utilisé en validation externe
+  label: string | null; // libellé/statut métier de la ligne (ex. CAPTURED)
 }
 
 export interface MatchOutcome {
@@ -166,77 +166,3 @@ export function runMatching(
 
   return { matches, discrepancies, matchedLeftIds, matchedRightIds };
 }
-
-/**
- * Validation externe (type EXTERNAL_VALIDATION) : on apparie LEFT (interne) et
- * RIGHT (système externe) par clé, puis on compare le statut. Un statut
- * divergent → écart OTHER avec suggestion de correction (statut attendu).
- */
-export function runExternalValidation(
-  left: EntryLite[],
-  right: EntryLite[],
-  rules: MatchingRules,
-): MatchOutcome {
-  const matches: MatchOutcome['matches'] = [];
-  const discrepancies: MatchOutcome['discrepancies'] = [];
-  const usedRight = new Set<string>();
-  const matchedLeftIds: string[] = [];
-  const matchedRightIds: string[] = [];
-  const mapping = rules.statusMapping ?? {};
-
-  const rightByKey = new Map<string, EntryLite[]>();
-  for (const r of right) {
-    const list = rightByKey.get(r.matchingKey) ?? [];
-    list.push(r);
-    rightByKey.set(r.matchingKey, list);
-  }
-
-  for (const l of left) {
-    const candidates = (rightByKey.get(l.matchingKey) ?? []).filter(
-      (r) => !usedRight.has(r.id),
-    );
-    if (candidates.length === 0) {
-      discrepancies.push({
-        leftEntryId: l.id,
-        rightEntryId: null,
-        type: DiscrepancyType.MISSING_PARTNER,
-        amountGap: null,
-        comment: 'Transaction absente du système externe.',
-      });
-      continue;
-    }
-    const r = candidates[0];
-    usedRight.add(r.id);
-    const expected = mapping[(l.label ?? '').toUpperCase()];
-    const externalStatus = (r.label ?? '').toUpperCase();
-    if (expected && externalStatus && expected !== externalStatus) {
-      discrepancies.push({
-        leftEntryId: l.id,
-        rightEntryId: r.id,
-        type: DiscrepancyType.OTHER,
-        amountGap: null,
-        comment: `Statut divergent: interne "${l.label}" attend "${expected}", externe "${r.label}".`,
-      });
-    } else {
-      matchedLeftIds.push(l.id);
-      matchedRightIds.push(r.id);
-      matches.push({ leftId: l.id, rightId: r.id, method: MatchMethod.EXACT, score: 1 });
-    }
-  }
-  for (const r of right) {
-    if (usedRight.has(r.id)) continue;
-    discrepancies.push({
-      leftEntryId: null,
-      rightEntryId: r.id,
-      type: DiscrepancyType.MISSING_INTERNAL,
-      amountGap: null,
-      comment: 'Présent dans le système externe, absent en interne.',
-    });
-  }
-  return { matches, discrepancies, matchedLeftIds, matchedRightIds };
-}
-
-/** Statut LedgerEntry après matching (helper pour la persistance). */
-export const matchedStatus = LedgerStatus.MATCHED;
-export const discrepancyStatus = LedgerStatus.DISCREPANCY;
-export { LedgerSide, Prisma };

@@ -120,46 +120,4 @@ export class MatchController {
   ) {
     return this.service.unmatch(campaignId, body.leftId, body.rightId);
   }
-
-  // Validation (type VALIDATION_EXPORT).
-  @Roles(Role.ANALYST, Role.SUPERVISOR)
-  @Audit('CAMPAIGN_VALIDATE', 'Campaign')
-  @Post('validate')
-  validate(
-    @Param('campaignId') campaignId: string,
-    @CurrentUser() user: AuthUser,
-  ) {
-    return this.service.validate(campaignId, user.userId);
-  }
-
-  // Export de la liste validée (CSV).
-  @Audit('CAMPAIGN_EXPORT', 'Campaign')
-  @Get('export.csv')
-  async exportCsv(
-    @Param('campaignId') campaignId: string,
-    @Res() res: Response,
-  ) {
-    const csv = await this.service.exportValidated(campaignId);
-    res.set({
-      'Content-Type': 'text/csv',
-      'Content-Disposition': 'attachment; filename="liste-validee.csv"',
-    });
-    res.send(csv);
-  }
-
-  // Export de la liste validée (Excel).
-  @Audit('CAMPAIGN_EXPORT', 'Campaign')
-  @Get('export.xlsx')
-  async exportXlsx(
-    @Param('campaignId') campaignId: string,
-    @Res() res: Response,
-  ) {
-    const buffer = await this.service.exportValidatedExcel(campaignId);
-    res.set({
-      'Content-Type':
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'Content-Disposition': 'attachment; filename="liste-validee.xlsx"',
-    });
-    res.send(buffer);
-  }
 }

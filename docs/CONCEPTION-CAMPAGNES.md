@@ -2,7 +2,8 @@
 
 > Document de conception validé avant implémentation.
 > Choix retenus : **refonte** du modèle, **3 sources** (CSV/Excel, SQL, API),
-> **4 types** de réconciliation, **IA** sur tous les axes.
+> **4 types** de réconciliation (ramenés à 2 le 2026-09-17, cf. §4),
+> **IA** sur tous les axes.
 > L'IA détecte/propose/score, l'humain décide (RG-10) — non négociable.
 
 ---
@@ -67,8 +68,7 @@ Campaign            id, name, type, category?, status, periodStart?, periodEnd?,
 MatchRun            id, campaignId, mode(GLOBAL|BATCH|MANUAL), scope(Json),
                     rulesSnapshot(Json), matchedCount, discrepancyCount,
                     autoMatchRate, triggeredBy, startedAt, finishedAt
-CampaignType (enum) TRANSACTION_SETTLEMENT | TRANSACTION_PAYMENT |
-                    EXTERNAL_VALIDATION | VALIDATION_EXPORT
+CampaignType (enum) TRANSACTION_SETTLEMENT | TRANSACTION_PAYMENT
 CampaignStatus      DRAFT | IMPORTING | READY | RUNNING | REVIEW | CLOSED
 DataSource          id, campaignId, kind(CSV|EXCEL|SQL|API), side, config(Json),
                     columnMapping(Json), label
@@ -124,8 +124,6 @@ campagne**, stockées en JSON (`Campaign.rules`). Cycle de vie :
 |---|---|
 | `TRANSACTION_SETTLEMENT` | barème de frais par canal/partenaire ; détection doublon de règlement |
 | `TRANSACTION_PAYMENT` | clé sur id paiement/autorisation ; tolérance de capture partielle |
-| `EXTERNAL_VALIDATION` | table de correspondance des statuts (interne↔externe) ; règles de correction proposées |
-| `VALIDATION_EXPORT` | critères de validation (seuil montant, absence d'alerte, catégorie autorisée) ; seuil de score de risque → revue humaine obligatoire ; format d'export |
 
 ### Exploitation par les suggestions
 - Le moteur de suggestions par similarité **lit** les règles pour borner ses
@@ -134,17 +132,21 @@ campagne**, stockées en JSON (`Campaign.rules`). Cycle de vie :
   MANUAL) et les suggestions (`assist`) s'appliquent au **résidu** de la
   stratégie active.
 
-## 4. Les 4 types de réconciliation
+## 4. Les types de réconciliation
 
 | Type | LEFT | RIGHT | Moteur | Sortie |
 |---|---|---|---|---|
 | `TRANSACTION_SETTLEMENT` | transactions | règlements | cascade réf→montant→date | écarts typés |
 | `TRANSACTION_PAYMENT` | transactions | paiements | même cascade | écarts typés |
-| `EXTERNAL_VALIDATION` | transactions internes | statuts système externe | jointure par réf + comparaison statut | corrections proposées |
-| `VALIDATION_EXPORT` | transactions à valider | — | scoring risque + règles | liste validée exportable |
 
-Les 3 premiers partagent **le même moteur générique** (LEFT vs RIGHT). Le 4e est
-un workflow validation→export, sans côté droit.
+Les deux types partagent **le même moteur générique** (LEFT vs RIGHT).
+
+> Deux autres types avaient été prévus au Lot 4 — `EXTERNAL_VALIDATION`
+> (comparaison de statuts avec un système externe) et `VALIDATION_EXPORT`
+> (workflow validation→export sans côté droit). Ils ont été **retirés le
+> 2026-09-17** : aucune campagne ne les utilisait et ils sortaient du périmètre
+> du rapprochement de paiements. Le code, la clause d'enum et l'écran associés
+> ont été supprimés.
 
 ---
 
@@ -191,7 +193,6 @@ Tout est **suggestion scorée et expliquée** ; l'humain confirme chaque paire
      à confirmer.
   4. **Pilotage** — indicateurs (KPI) de la campagne.
   5. **Alertes** — alertes par seuils, qualification, escalade.
-  6. **Validation & export** — valider la liste, exporter (CSV/Excel).
 
 ---
 
@@ -226,10 +227,10 @@ Tout est **suggestion scorée et expliquée** ; l'humain confirme chaque paire
   traitement (réutilise J3).
 - **Critère** : run global ET run par catégorie → taux + écarts, qualité ≥ J2.
 
-### Lot 4 — Les 4 types + catégorisation
-- Types TRANSACTION_PAYMENT, EXTERNAL_VALIDATION, VALIDATION_EXPORT.
+### Lot 4 — Les types + catégorisation
+- Type TRANSACTION_PAYMENT (les types de validation externe et de
+  validation→export, livrés puis retirés le 2026-09-17, cf. §4).
 - Catégorisation des lignes + réconciliation filtrée par catégorie.
-- Validation + export (CSV/Excel/PDF) pour VALIDATION_EXPORT.
 - **Critère** : une campagne de chaque type produit un résultat démontrable.
 
 ### Lot 5 — Sources SQL & API
