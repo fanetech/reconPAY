@@ -105,6 +105,10 @@ awk "BEGIN{exit !($ent>0)}" 2>/dev/null && ok "Détail d'alerte: $ent ligne(s) d
 eref=$(curl -s -b /tmp/an.txt "$F/api/backend/alerts/$AID/entries" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["entries"][0]["externalRef"] if d["entries"] else "")')
 esearch=$(curl -s -b /tmp/an.txt "$F/api/backend/alerts/$AID/entries?ref=$eref" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["total"])')
 [ "$esearch" = "1" ] && ok "Recherche par référence dans le détail d'alerte (1 ligne)" || ko "Recherche référence ($esearch)"
+# Historisation des indicateurs : l'endpoint de série répond, et le calibrage
+# adaptatif se replie sur le seuil fixe tant que l'historique est trop court.
+hist=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/indicators/history?metric=autoMatchRate" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("ok" if "points" in d and "stats" in d else "ko")')
+[ "$hist" = "ok" ] && ok "Série temporelle des indicateurs exposée (courbes de tendance)" || ko "Endpoint history ($hist)"
 arun=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/adm.txt -X POST "$F/api/backend/campaigns/$CID/alerts/run")
 [ "$arun" = "403" ] && ok "RBAC: ADMIN ne lance pas l'évaluation (403)" || ko "RBAC évaluation admin ($arun)"
 arl=$(curl -s -b /tmp/adm.txt "$F/api/backend/admin/rules" | python3 -c 'import sys,json;print(any(r["key"]=="alerting.rules" for r in json.load(sys.stdin)))')
@@ -132,6 +136,19 @@ rule=[x for x in r['value'] if x['metric']=='openDiscrepancies'][0]
 print(rule.get('recipientRoles'))
 ")
 [ "$saved" = "['SUPERVISOR']" ] && ok "Destinataires configurables par règle (recipientRoles persisté)" || ko "recipientRoles ($saved)"
+# Règle ADAPTIVE avec seuil de repli inatteignable : sans historique
+# suffisant, le repli s'applique, donc aucune alerte sur cette métrique.
+# Les règles sont sauvegardées puis restaurées (ce test les remplace).
+rules_backup=$(curl -s -b /tmp/adm.txt "$F/api/backend/admin/rules" | python3 -c 'import sys,json;print(json.dumps([r["value"] for r in json.load(sys.stdin) if r["key"]=="alerting.rules"][0]))')
+curl -s -o /dev/null -b /tmp/adm.txt -X PATCH "$F/api/backend/admin/rules/alerting.rules" -H "Content-Type: application/json" \
+  -d '{"value":[{"metric":"autoMatchRate","operator":"LT","threshold":0.001,"severity":"CRITICAL","mode":"ADAPTIVE","k":3,"minSamples":10}]}'
+curl -s -o /dev/null -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/alerts/run"
+adapt=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/alerts" | python3 -c '
+import sys, json
+alerts = json.load(sys.stdin)
+print(len([a for a in alerts if a["status"] == "OPEN" and a.get("metric") == "autoMatchRate"]))')
+[ "$adapt" = "0" ] && ok "Mode adaptatif: repli sur le seuil fixe si historique insuffisant" || ko "Repli adaptatif ($adapt alerte(s))"
+curl -s -o /dev/null -b /tmp/adm.txt -X PATCH "$F/api/backend/admin/rules/alerting.rules" -H "Content-Type: application/json" -d "{\"value\":$rules_backup}"
 curl -s -b /tmp/adm.txt -X PATCH "$F/api/backend/admin/rules/alerting.rules" -H "Content-Type: application/json" -d "{\"value\": $RULES_BACKUP}" >/dev/null
 
 echo "════════ 7. AUDIT (RG-13) ════════"

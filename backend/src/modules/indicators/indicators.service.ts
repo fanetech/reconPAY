@@ -3,6 +3,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
+import { IndicatorHistoryService } from './indicator-history.service';
 
 /**
  * Moteur d'indicateurs de pilotage (KPI) par campagne : calcul à intervalle
@@ -69,6 +70,7 @@ export class IndicatorsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
+    private readonly history: IndicatorHistoryService,
   ) {}
 
   private cacheKey(campaignId: string): string {
@@ -105,8 +107,18 @@ export class IndicatorsService {
         where: { entries: { some: { status: { not: 'STAGED' } } } },
         select: { id: true },
       });
+      // L'historisation est portée par le cron seul : `refresh()` est aussi
+      // appelé à chaque évaluation d'alerte et à chaque affichage hors cache,
+      // y déposer un relevé fausserait la série (cadence irrégulière).
       for (const c of campaigns) {
-        await this.refresh(c.id);
+        const data = await this.refresh(c.id);
+        try {
+          await this.history.record(data);
+        } catch (e) {
+          this.logger.warn(
+            `Historisation échouée pour ${c.id}: ${e instanceof Error ? e.message : e}`,
+          );
+        }
       }
       this.logger.log(`Indicateurs recalculés pour ${campaigns.length} campagne(s).`);
     } catch (e) {

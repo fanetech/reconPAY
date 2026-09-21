@@ -26,6 +26,8 @@ type AlertOperator = 'GT' | 'GTE' | 'LT' | 'LTE' | 'EQ';
 type AlertSeverity = 'INFO' | 'WARNING' | 'CRITICAL';
 type Role = 'ANALYST' | 'SUPERVISOR' | 'ADMIN';
 
+type ThresholdMode = 'FIXED' | 'ADAPTIVE';
+
 interface AlertRule {
   metric: AlertMetric;
   operator: AlertOperator;
@@ -33,6 +35,9 @@ interface AlertRule {
   severity: AlertSeverity;
   windowMinutes?: number;
   recipientRoles?: Role[];
+  mode?: ThresholdMode;
+  k?: number;
+  minSamples?: number;
 }
 
 interface NotificationConfig {
@@ -227,7 +232,13 @@ export function AlertRulesEditor({
                       </SelectContent>
                     </Select>
                   </Field>
-                  <Field label="Seuil">
+                  <Field
+                    label={
+                      (rule.mode ?? 'FIXED') === 'ADAPTIVE'
+                        ? 'Seuil de repli'
+                        : 'Seuil'
+                    }
+                  >
                     <Input
                       type="number"
                       step="any"
@@ -237,6 +248,55 @@ export function AlertRulesEditor({
                       }
                     />
                   </Field>
+                  <Field label="Mode de seuil">
+                    <Select
+                      value={rule.mode ?? 'FIXED'}
+                      onValueChange={(v) =>
+                        patchRule(i, { mode: v as ThresholdMode })
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="FIXED">Fixe (seuil saisi)</SelectItem>
+                        <SelectItem value="ADAPTIVE">
+                          Adaptatif (calibré sur l'historique)
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  {(rule.mode ?? 'FIXED') === 'ADAPTIVE' && (
+                    <>
+                      <Field label="Sensibilité (k)">
+                        <Input
+                          type="number"
+                          step="any"
+                          placeholder="3"
+                          value={rule.k ?? ''}
+                          onChange={(e) =>
+                            patchRule(i, {
+                              k: e.target.value ? Number(e.target.value) : undefined,
+                            })
+                          }
+                        />
+                      </Field>
+                      <Field label="Relevés minimum">
+                        <Input
+                          type="number"
+                          placeholder="10"
+                          value={rule.minSamples ?? ''}
+                          onChange={(e) =>
+                            patchRule(i, {
+                              minSamples: e.target.value
+                                ? Number(e.target.value)
+                                : undefined,
+                            })
+                          }
+                        />
+                      </Field>
+                    </>
+                  )}
                   <Field label="Criticité">
                     <Select
                       value={rule.severity}
@@ -276,6 +336,14 @@ export function AlertRulesEditor({
                       })}
                     </div>
                   </div>
+                  {(rule.mode ?? 'FIXED') === 'ADAPTIVE' && (
+                    <p className="col-span-full rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+                      Le seuil est recalculé à partir des relevés de cette
+                      métrique : médiane ± k × écart absolu médian. Tant que
+                      l&apos;historique compte moins de relevés que le minimum
+                      requis, le seuil de repli ci-dessus s&apos;applique.
+                    </p>
+                  )}
                   <div className="flex items-end gap-2">
                     <Field label="Fenêtre (min, optionnel)">
                       <Input

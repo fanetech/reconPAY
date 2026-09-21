@@ -199,6 +199,27 @@ model Merchant {
   @@index([name])
 }
 
+// Relevé horodaté d'un indicateur : constitue la série temporelle qui rend
+// possibles les courbes de tendance et le calibrage des seuils adaptatifs.
+// Écrit par le cron de recalcul ; purgé au-delà de la fenêtre de rétention.
+model IndicatorSnapshot {
+  id         String   @id @default(uuid())
+  campaignId String
+  metric     String // même vocabulaire que AlertMetric
+  // Cible du relevé : code du canal, id de la source partenaire, ou null
+  // pour une métrique de portée campagne.
+  targetId   String?
+  value      Float
+  capturedAt DateTime @default(now())
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  // Index calqué sur la lecture dominante : la série d'une métrique/cible
+  // sur une fenêtre glissante, du plus récent au plus ancien.
+  @@index([campaignId, metric, targetId, capturedAt])
+  @@index([capturedAt])
+}
+
 model Alert {
   id          String        @id @default(uuid())
   campaignId  String? // campagne d'origine (évaluation scopée par campagne)
@@ -308,6 +329,7 @@ model Campaign {
   sources      DataSource[]
   importBatches ImportBatch[]
   entries      LedgerEntry[]
+  snapshots    IndicatorSnapshot[]
   runs         MatchRun[]
   matchResults MatchResult[]
   discrepancies CampaignDiscrepancy[]

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { IndicatorsService } from './indicators.service';
 import { IndicatorsController } from './indicators.controller';
+import { IndicatorHistoryService } from './indicator-history.service';
 
 /**
  * Moteur d'indicateurs de pilotage : KPI par campagne calculés à intervalle
@@ -9,7 +10,7 @@ import { IndicatorsController } from './indicators.controller';
  */
 @Module({
   controllers: [IndicatorsController],
-  providers: [IndicatorsService],
-  exports: [IndicatorsService],
+  providers: [IndicatorsService, IndicatorHistoryService],
+  exports: [IndicatorsService, IndicatorHistoryService],
 })
 export class IndicatorsModule {}

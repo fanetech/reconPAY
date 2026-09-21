@@ -9,11 +9,14 @@ import {
 } from '../indicators/indicators.service';
 import { PartnerSettlementService } from '../campaign/partner-settlement.service';
 import { AlertNotificationService } from '../notifications/alert-notification.service';
+import { IndicatorHistoryService } from '../indicators/indicator-history.service';
 import {
   ALERT_RULES_CONFIG_KEY,
   ALERT_RULES_DESCRIPTION,
   AlertRule,
   DEFAULT_ALERT_RULES,
+  DEFAULT_MIN_SAMPLES,
+  adaptiveThreshold,
   compare,
   explain,
 } from './alert-rules';
@@ -31,6 +34,17 @@ interface Candidate {
   rule: AlertRule;
   observed: number;
   category?: string;
+  // Renseigné quand le seuil a été calibré sur l'historique : sert à
+  // expliquer l'alerte et à tracer le calcul dans son contexte.
+  calibration?: Calibration;
+}
+
+/** Seuil calibré sur l'historique, avec les éléments qui l'ont produit. */
+interface Calibration {
+  threshold: number;
+  median: number;
+  mad: number;
+  samples: number;
 }
 
 const SEVERITY_RANK: Record<AlertSeverity, number> = {
@@ -49,7 +63,41 @@ export class AlertEvaluatorService {
     private readonly indicators: IndicatorsService,
     private readonly settlements: PartnerSettlementService,
     private readonly notifications: AlertNotificationService,
+    private readonly history: IndicatorHistoryService,
   ) {}
+
+  /**
+   * Seuil effectif d'une règle pour une cible donnée.
+   *
+   * En mode FIXED — le défaut — c'est le seuil saisi. En mode ADAPTIVE, il
+   * est calibré sur l'historique de la métrique, avec repli sur le seuil
+   * saisi si la série est trop courte pour être représentative : un seuil
+   * calculé sur trois relevés serait plus arbitraire que le seuil métier.
+   */
+  private async resolveThreshold(
+    campaignId: string,
+    rule: AlertRule,
+    targetId: string | null,
+  ): Promise<{ threshold: number; calibration?: Calibration }> {
+    if (rule.mode !== 'ADAPTIVE') return { threshold: rule.threshold };
+
+    const stats = await this.history.stats(campaignId, rule.metric, targetId);
+    const minSamples = rule.minSamples ?? DEFAULT_MIN_SAMPLES;
+    if (!stats || stats.count < minSamples) {
+      return { threshold: rule.threshold };
+    }
+
+    const threshold = adaptiveThreshold(rule, stats.median, stats.mad);
+    return {
+      threshold,
+      calibration: {
+        threshold,
+        median: stats.median,
+        mad: stats.mad,
+        samples: stats.count,
+      },
+    };
+  }
 
   /** Règles de la structure depuis RuleConfig ; crée l'entrée par défaut si absente. */
   async loadRules(organizationId: string): Promise<AlertRule[]> {
@@ -142,11 +190,24 @@ export class AlertEvaluatorService {
           context: {
             metric: c.rule.metric,
             operator: c.rule.operator,
-            threshold: c.rule.threshold,
+            // Seuil réellement appliqué (calibré en mode adaptatif).
+            threshold: c.calibration?.threshold ?? c.rule.threshold,
+            mode: c.rule.mode ?? 'FIXED',
+            ...(c.calibration
+              ? {
+                  calibration: {
+                    median: c.calibration.median,
+                    mad: c.calibration.mad,
+                    samples: c.calibration.samples,
+                    k: c.rule.k ?? undefined,
+                    fixedThreshold: c.rule.threshold,
+                  },
+                }
+              : {}),
             observed: c.observed,
             windowMinutes: c.rule.windowMinutes ?? 0,
             category: c.category ?? null,
-            explanation: explain(c.rule, c.observed, c.category),
+            explanation: explain(c.rule, c.observed, c.category, c.calibration),
             ...(c.rule.metric === 'partnerOutstandingDays' ||
             c.rule.metric === 'partnerOutstandingAmount'
               ? { sourceLabel: c.category }
@@ -177,15 +238,26 @@ export class AlertEvaluatorService {
     campaignId: string,
   ): Promise<Candidate[]> {
     if (rule.metric === 'failureRateByCategory') {
-      return ind.volumeByCategory
-        .filter((c) => compare(c.failureRate, rule.operator, rule.threshold))
-        .map((c) => ({
+      // Le calibrage est propre à chaque canal : ce qui est normal pour
+      // ORANGEMONEY ne l'est pas pour MOOVMONEY.
+      const out: Candidate[] = [];
+      for (const c of ind.volumeByCategory) {
+        const { threshold, calibration } = await this.resolveThreshold(
+          campaignId,
+          rule,
+          c.category,
+        );
+        if (!compare(c.failureRate, rule.operator, threshold)) continue;
+        out.push({
           scope: AlertScope.CHANNEL,
           targetId: c.category,
           rule,
           observed: c.failureRate,
           category: c.category,
-        }));
+          calibration,
+        });
+      }
+      return out;
     }
 
     if (rule.metric === 'partnerOutstandingDays') {
@@ -225,13 +297,20 @@ export class AlertEvaluatorService {
           ? ind.openDiscrepancies
           : ind.avgLatencyDays;
     if (value === null || value === undefined) return [];
-    if (!compare(value, rule.operator, rule.threshold)) return [];
+    // Portée campagne : la série est historisée sans cible (targetId null).
+    const { threshold, calibration } = await this.resolveThreshold(
+      campaignId,
+      rule,
+      null,
+    );
+    if (!compare(value, rule.operator, threshold)) return [];
     return [
       {
         scope: AlertScope.CAMPAIGN,
         targetId: ind.campaignId,
         rule,
         observed: value,
+        calibration,
       },
     ];
   }
