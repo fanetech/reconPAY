@@ -5,6 +5,10 @@ import { Gauge, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { AlertActions } from '@/components/AlertActions';
+import {
+  AlertDetailDialog,
+  type AlertDetail,
+} from '@/components/campaign/AlertDetailDialog';
 import { AlertSparkline } from '@/components/AlertSparkline';
 import { SeverityBadge, AlertStatusBadge } from '@/components/status-badges';
 import { formatDate } from '@/lib/format';
@@ -38,6 +42,7 @@ export function AlertsPanel({
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [detail, setDetail] = useState<AlertDetail | null>(null);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/backend/campaigns/${campaignId}/alerts`, {
@@ -112,7 +117,16 @@ export function AlertsPanel({
         return (
           <Card
             key={a.id}
-            className={`border-l-4 ${ACCENT[a.severity]} ${qualified ? 'opacity-60' : ''}`}
+            role="button"
+            tabIndex={0}
+            onClick={() => setDetail(a)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setDetail(a);
+              }
+            }}
+            className={`cursor-pointer border-l-4 transition-colors hover:bg-muted/40 ${ACCENT[a.severity]} ${qualified ? 'opacity-60' : ''}`}
           >
             <CardContent className="flex flex-wrap items-start justify-between gap-4 p-5">
               <div className="min-w-0 flex-1 space-y-2">
@@ -140,12 +154,16 @@ export function AlertsPanel({
                     📝 {a.note}
                   </p>
                 )}
-                <AlertActions
-                  id={a.id}
-                  status={a.status}
-                  role={role}
-                  onChanged={(s) => onQualified(a.id, s)}
-                />
+                {/* Les actions restent sur la carte : un clic dessus ne
+                    doit pas ouvrir le détail. */}
+                <div onClick={(e) => e.stopPropagation()}>
+                  <AlertActions
+                    id={a.id}
+                    status={a.status}
+                    role={role}
+                    onChanged={(s) => onQualified(a.id, s)}
+                  />
+                </div>
               </div>
               {a.scope === 'CHANNEL' && series.length > 1 && (
                 <AlertSparkline
@@ -158,6 +176,8 @@ export function AlertsPanel({
           </Card>
         );
       })}
+
+      <AlertDetailDialog alert={detail} onClose={() => setDetail(null)} />
     </div>
   );
 }

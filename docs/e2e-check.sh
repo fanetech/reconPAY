@@ -82,6 +82,29 @@ expl=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/alerts" | python3 -
 AID=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/alerts" | python3 -c 'import sys,json;a=json.load(sys.stdin);print(a[0]["id"] if a else "")')
 q=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/an.txt -X POST "$F/api/backend/alerts/$AID/qualify" -H "Content-Type: application/json" -d '{"status":"FALSE_POSITIVE"}')
 [ "$q" = "200" -o "$q" = "201" ] && ok "Qualification d'alerte (RG-12: guide l'ajustement des seuils)" || ko "Qualification ($q)"
+# Une alerte qualifiée ne doit pas être recréée à l'évaluation suivante, même
+# si la condition reste vraie : sinon la décision humaine serait aussitôt
+# doublée d'une nouvelle alerte ouverte sur la même cible.
+curl -s -o /dev/null -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/alerts/run"
+dup=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/alerts" | python3 -c '
+import sys, json
+alerts = json.load(sys.stdin)
+q = [a for a in alerts if a["status"] == "FALSE_POSITIVE"]
+if not q:
+    print("perdue")
+else:
+    k = (q[0]["scope"], q[0]["targetId"], q[0].get("metric"))
+    clones = [a for a in alerts
+              if a["status"] == "OPEN"
+              and (a["scope"], a["targetId"], a.get("metric")) == k]
+    print("doublon" if clones else "ok")')
+[ "$dup" = "ok" ] && ok "Alerte qualifiée non recréée au recalcul (décision humaine préservée)" || ko "Alerte qualifiée recréée ($dup)"
+# Détail d'une alerte : lignes du registre à l'origine + recherche par référence.
+ent=$(curl -s -b /tmp/an.txt "$F/api/backend/alerts/$AID/entries" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["total"])' 2>/dev/null)
+awk "BEGIN{exit !($ent>0)}" 2>/dev/null && ok "Détail d'alerte: $ent ligne(s) du registre à l'origine" || ko "Détail d'alerte (total=$ent)"
+eref=$(curl -s -b /tmp/an.txt "$F/api/backend/alerts/$AID/entries" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["entries"][0]["externalRef"] if d["entries"] else "")')
+esearch=$(curl -s -b /tmp/an.txt "$F/api/backend/alerts/$AID/entries?ref=$eref" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["total"])')
+[ "$esearch" = "1" ] && ok "Recherche par référence dans le détail d'alerte (1 ligne)" || ko "Recherche référence ($esearch)"
 arun=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/adm.txt -X POST "$F/api/backend/campaigns/$CID/alerts/run")
 [ "$arun" = "403" ] && ok "RBAC: ADMIN ne lance pas l'évaluation (403)" || ko "RBAC évaluation admin ($arun)"
 arl=$(curl -s -b /tmp/adm.txt "$F/api/backend/admin/rules" | python3 -c 'import sys,json;print(any(r["key"]=="alerting.rules" for r in json.load(sys.stdin)))')

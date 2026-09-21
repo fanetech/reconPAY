@@ -3,9 +3,24 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { AlertStatus } from '@prisma/client';
+import { AlertScope, AlertStatus, LedgerStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
+
+/** Ligne du registre à l'origine d'une alerte (vue de détail). */
+export interface AlertEntry {
+  id: string;
+  side: string;
+  externalRef: string;
+  matchingKey: string;
+  amount: string;
+  valueDate: string;
+  status: LedgerStatus;
+  category: string | null;
+  counterparty: string | null;
+}
+
+const ENTRIES_PAGE_SIZE = 100;
 
 /**
  * Lecture et workflow de qualification des alertes. Les alertes sont générées
@@ -66,6 +81,80 @@ export class AlertingService {
     });
     if (!alert) throw new NotFoundException(`Alerte ${id} introuvable.`);
     return alert;
+  }
+
+  /**
+   * Lignes du registre à l'origine d'une alerte. Une alerte porte un agrégat
+   * (un canal, un partenaire), jamais une transaction : on redescend donc au
+   * périmètre que la règle a évalué, en priorisant les lignes en écart — ce
+   * sont elles qui expliquent le dépassement de seuil.
+   *
+   * `ref` filtre sur la référence ou la clé de rapprochement (recherche
+   * partielle, insensible à la casse) pour retrouver une ligne précise.
+   */
+  async entries(
+    id: string,
+    organizationId: string,
+    ref?: string,
+  ): Promise<{ total: number; entries: AlertEntry[] }> {
+    const alert = await this.get(id, organizationId);
+    // Alerte hors campagne : aucun registre à rattacher.
+    if (!alert.campaignId) return { total: 0, entries: [] };
+
+    const where: Prisma.LedgerEntryWhereInput = { campaignId: alert.campaignId };
+    // Portée CAMPAIGN : tout le registre, aucun filtre supplémentaire.
+    if (alert.scope === AlertScope.CHANNEL) {
+      // targetId porte le code du canal (catégorie du registre).
+      where.category = alert.targetId;
+    } else if (alert.scope === AlertScope.SOURCE) {
+      // targetId porte l'id de la source partenaire (côté droit).
+      where.sourceId = alert.targetId;
+    }
+
+    const search = ref?.trim();
+    if (search) {
+      where.OR = [
+        { externalRef: { contains: search, mode: 'insensitive' } },
+        { matchingKey: { contains: search, mode: 'insensitive' } },
+      ];
+    }
+
+    const [total, rows] = await Promise.all([
+      this.prisma.ledgerEntry.count({ where }),
+      this.prisma.ledgerEntry.findMany({
+        where,
+        // Les écarts d'abord (DISCREPANCY < MATCHED alphabétiquement), puis
+        // les plus récents : l'analyste voit d'emblée ce qui pose problème.
+        orderBy: [{ status: 'asc' }, { valueDate: 'desc' }],
+        take: ENTRIES_PAGE_SIZE,
+        select: {
+          id: true,
+          side: true,
+          externalRef: true,
+          matchingKey: true,
+          amount: true,
+          valueDate: true,
+          status: true,
+          category: true,
+          counterparty: true,
+        },
+      }),
+    ]);
+
+    return {
+      total,
+      entries: rows.map((r) => ({
+        id: r.id,
+        side: r.side,
+        externalRef: r.externalRef,
+        matchingKey: r.matchingKey,
+        amount: r.amount.toString(),
+        valueDate: r.valueDate.toISOString(),
+        status: r.status,
+        category: r.category,
+        counterparty: r.counterparty,
+      })),
+    };
   }
 
   /** Qualification d'une alerte (CU-11) : confirmée / faux positif / à surveiller. */

@@ -107,13 +107,22 @@ export class AlertEvaluatorService {
       }
     }
 
-    // 3. Recalcul propre : on remplace les alertes encore OUVERTES ; les
-    //    qualifiées (confirmée, faux positif, surveillance, escaladée…) restent.
+    // 3. Recalcul propre : on remplace les alertes encore OUVERTES ; toute
+    //    alerte portant une décision humaine est conservée telle quelle.
     await this.prisma.alert.deleteMany({ where: { campaignId, status: 'OPEN' } });
 
-    // Ne pas dupliquer une alerte déjà qualifiée et non close sur la même cible.
+    // Ne pas recréer d'alerte sur une cible déjà qualifiée. RESOLVED et
+    // FALSE_POSITIVE en font partie : une fois qu'un humain a tranché, la
+    // cible reste muette sur cette métrique même si la condition demeure
+    // vraie — sans quoi la ligne résolue serait aussitôt doublée d'une
+    // nouvelle alerte ouverte à chaque évaluation.
     const active = await this.prisma.alert.findMany({
-      where: { campaignId, status: { in: ['CONFIRMED', 'WATCHING', 'ESCALATED'] } },
+      where: {
+        campaignId,
+        status: {
+          in: ['CONFIRMED', 'WATCHING', 'ESCALATED', 'RESOLVED', 'FALSE_POSITIVE'],
+        },
+      },
       select: { scope: true, targetId: true, metric: true },
     });
     const activeKeys = new Set(

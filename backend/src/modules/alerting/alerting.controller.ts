@@ -28,6 +28,19 @@ export class AlertingController {
     return this.service.campaignsWithAlerts(user.organizationId);
   }
 
+  /**
+   * Lignes du registre à l'origine de l'alerte (détail). `ref` filtre sur la
+   * référence ou la clé de rapprochement. Consultation : tous les rôles.
+   */
+  @Get(':id/entries')
+  entries(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthUser,
+    @Query('ref') ref?: string,
+  ) {
+    return this.service.entries(id, user.organizationId, ref);
+  }
+
   /** Qualification d'une alerte (CU-11) : ANALYST/SUPERVISOR (§7). */
   @Roles(Role.ANALYST, Role.SUPERVISOR)
   @Audit('ALERT_QUALIFY', 'Alert')
