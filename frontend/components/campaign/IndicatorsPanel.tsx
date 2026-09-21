@@ -12,6 +12,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { IndicatorTrend } from '@/components/campaign/IndicatorTrend';
 import { formatFcfa, formatPercent } from '@/lib/format';
 
 interface CategoryIndicator {
@@ -131,6 +132,13 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
         <Kpi label="Non appariées" value={data?.counts.unmatched ?? '—'} />
         <Kpi label="À traiter (LOADED)" value={data?.counts.loaded ?? '—'} />
       </div>
+
+      {/* Tendance : rend visible la bande de normalité sur laquelle se
+          calibrent les seuils adaptatifs. */}
+      <IndicatorTrend
+        campaignId={campaignId}
+        categories={(data?.volumeByCategory ?? []).map((c) => c.category)}
+      />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Kpi

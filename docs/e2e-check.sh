@@ -9,7 +9,17 @@ ok(){ echo "  ✅ $1"; pass=$((pass+1)); }
 ko(){ echo "  ❌ $1"; fail=$((fail+1)); }
 jq_get(){ python3 -c "import sys,json;print(json.load(sys.stdin).get('$1',''))" 2>/dev/null; }
 
-echo "════════ 0. SANTÉ DES SERVICES ════════"
+echo "════════ 0. TESTS UNITAIRES (logique de décision) ════════"
+# Fonctions pures du moteur : comparaison aux seuils, calibrage adaptatif,
+# explicabilité, robustesse du MAD. Vérifiables sans base ni cron.
+if (cd "$PROJ/backend" && PATH="$HOME/.nvm/versions/node/v20.20.2/bin:$PATH" npx jest --silent >/tmp/jest.log 2>&1); then
+  ut=$(grep -oE 'Tests:[[:space:]]+[0-9]+ passed' /tmp/jest.log | grep -oE '[0-9]+' | head -1)
+  ok "Tests unitaires du moteur d'alertes (${ut:-?} assertions)"
+else
+  ko "Tests unitaires ($(grep -oE 'Tests:.*' /tmp/jest.log | head -1))"
+fi
+
+echo "════════ 0b. SANTÉ DES SERVICES ════════"
 [ "$(curl -s -o /dev/null -w '%{http_code}' $F/login)" = "200" ] && ok "Frontend /login (200)" || ko "Frontend login"
 agg=$(curl -s http://localhost:3001/api/health/aggregate | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["status"], d["dependencies"]["database"]["status"], d["dependencies"]["redis"]["status"])')
 [ "$agg" = "ok ok ok" ] && ok "Backend + base + Redis (chaîne santé)" || ko "Chaîne santé ($agg)"
