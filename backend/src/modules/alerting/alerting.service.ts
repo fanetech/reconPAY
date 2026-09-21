@@ -157,6 +157,134 @@ export class AlertingService {
     };
   }
 
+  /**
+   * Bilan de qualification par règle (RG-12 : « la qualification d'une alerte
+   * guide l'ajustement des seuils »).
+   *
+   * Sans ce retour, qualifier une alerte en faux positif n'a aucun effet : on
+   * enregistre un jugement que personne ne relit. Ici on agrège, par métrique
+   * et par cible, ce que les humains ont réellement décidé — un taux de faux
+   * positifs élevé signale un seuil trop sensible, un taux nul avec beaucoup
+   * d'escalades signale l'inverse.
+   *
+   * Le système ne modifie aucun seuil de lui-même : il donne à l'ADMIN la
+   * mesure sur laquelle fonder sa décision.
+   */
+  async qualificationReport(organizationId: string) {
+    const alerts = await this.prisma.alert.findMany({
+      where: { campaign: { organizationId } },
+      select: {
+        metric: true,
+        scope: true,
+        targetId: true,
+        severity: true,
+        status: true,
+        context: true,
+      },
+    });
+
+    interface Bucket {
+      metric: string;
+      scope: string;
+      targetId: string;
+      label: string | null;
+      total: number;
+      open: number;
+      confirmed: number;
+      falsePositive: number;
+      watching: number;
+      escalated: number;
+      resolved: number;
+      thresholds: number[];
+    }
+
+    const byKey = new Map<string, Bucket>();
+    for (const a of alerts) {
+      const key = `${a.metric}:${a.scope}:${a.targetId}`;
+      const ctx = (a.context ?? {}) as {
+        category?: string | null;
+        sourceLabel?: string | null;
+        threshold?: number;
+      };
+      const bucket = byKey.get(key) ?? {
+        metric: a.metric,
+        scope: a.scope,
+        targetId: a.targetId,
+        label: ctx.sourceLabel ?? ctx.category ?? null,
+        total: 0,
+        open: 0,
+        confirmed: 0,
+        falsePositive: 0,
+        watching: 0,
+        escalated: 0,
+        resolved: 0,
+        thresholds: [],
+      };
+      bucket.total++;
+      if (a.status === 'OPEN') bucket.open++;
+      else if (a.status === 'CONFIRMED') bucket.confirmed++;
+      else if (a.status === 'FALSE_POSITIVE') bucket.falsePositive++;
+      else if (a.status === 'WATCHING') bucket.watching++;
+      else if (a.status === 'ESCALATED') bucket.escalated++;
+      else if (a.status === 'RESOLVED') bucket.resolved++;
+      if (typeof ctx.threshold === 'number') bucket.thresholds.push(ctx.threshold);
+      byKey.set(key, bucket);
+    }
+
+    return [...byKey.values()]
+      .map((b) => {
+        // Le taux se calcule sur les seules alertes tranchées : une alerte
+        // encore ouverte n'est ni un succès ni un faux positif.
+        const judged = b.confirmed + b.falsePositive;
+        const falsePositiveRate = judged > 0 ? b.falsePositive / judged : null;
+        return {
+          metric: b.metric,
+          scope: b.scope,
+          targetId: b.targetId,
+          label: b.label,
+          total: b.total,
+          open: b.open,
+          confirmed: b.confirmed,
+          falsePositive: b.falsePositive,
+          watching: b.watching,
+          escalated: b.escalated,
+          resolved: b.resolved,
+          judged,
+          falsePositiveRate,
+          lastThreshold:
+            b.thresholds.length > 0 ? b.thresholds[b.thresholds.length - 1] : null,
+          recommendation: this.recommend(falsePositiveRate, judged, b.escalated),
+        };
+      })
+      .sort((a, b) => (b.falsePositiveRate ?? -1) - (a.falsePositiveRate ?? -1));
+  }
+
+  /**
+   * Recommandation textuelle — volontairement prudente : en deçà de quelques
+   * qualifications, aucun taux n'est significatif, et le système se garde de
+   * suggérer un ajustement sur un échantillon trop mince.
+   */
+  private recommend(
+    falsePositiveRate: number | null,
+    judged: number,
+    escalated: number,
+  ): string {
+    if (judged < 3) {
+      return "Trop peu de qualifications pour conclure : l'échantillon n'est pas significatif.";
+    }
+    if (falsePositiveRate === null) return 'Aucune alerte tranchée.';
+    if (falsePositiveRate >= 0.5) {
+      return 'Plus d’une alerte sur deux est un faux positif : le seuil est probablement trop sensible.';
+    }
+    if (falsePositiveRate >= 0.25) {
+      return 'Faux positifs fréquents : envisager de resserrer le seuil.';
+    }
+    if (falsePositiveRate === 0 && escalated > 0) {
+      return 'Aucun faux positif et des escalades : le seuil pourrait être assoupli pour détecter plus tôt.';
+    }
+    return 'Seuil cohérent avec les qualifications observées.';
+  }
+
   /** Qualification d'une alerte (CU-11) : confirmée / faux positif / à surveiller. */
   async qualify(id: string, status: AlertStatus, user: AuthUser) {
     await this.get(id, user.organizationId);

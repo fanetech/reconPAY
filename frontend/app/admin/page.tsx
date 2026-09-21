@@ -4,6 +4,7 @@ import { AppShell, PageHeader } from '@/components/app-shell';
 import { getCurrentUser } from '@/lib/auth';
 import { UserManager } from '@/components/admin/UserManager';
 import { RuleManager } from '@/components/admin/RuleManager';
+import { QualificationReport } from '@/components/admin/QualificationReport';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,6 +41,9 @@ export default async function AdminPage() {
       <div className="space-y-10 p-8">
         <UserManager initialUsers={users} />
         <RuleManager rules={rules} />
+        {/* RG-12 : le bilan de qualification éclaire l'ajustement des seuils
+            édités juste au-dessus. */}
+        <QualificationReport />
       </div>
     </AppShell>
   );

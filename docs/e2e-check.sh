@@ -159,6 +159,16 @@ alerts = json.load(sys.stdin)
 print(len([a for a in alerts if a["status"] == "OPEN" and a.get("metric") == "autoMatchRate"]))')
 [ "$adapt" = "0" ] && ok "Mode adaptatif: repli sur le seuil fixe si historique insuffisant" || ko "Repli adaptatif ($adapt alerte(s))"
 curl -s -o /dev/null -b /tmp/adm.txt -X PATCH "$F/api/backend/admin/rules/alerting.rules" -H "Content-Type: application/json" -d "{\"value\":$rules_backup}"
+# Bilan de qualification (RG-12) : l'alerte qualifiée FALSE_POSITIVE plus haut
+# doit apparaître dans le bilan, avec un taux de faux positifs calculé.
+qr=$(curl -s -b /tmp/sup.txt "$F/api/backend/alerts/qualification-report" | python3 -c '
+import sys, json
+rows = json.load(sys.stdin)
+judged = [r for r in rows if r["judged"] > 0]
+print("ok" if judged and all(r["falsePositiveRate"] is not None for r in judged) else "ko")')
+[ "$qr" = "ok" ] && ok "Bilan de qualification par règle (RG-12: guide l'ajustement des seuils)" || ko "Bilan qualification ($qr)"
+qra=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/an.txt "$F/api/backend/alerts/qualification-report")
+[ "$qra" = "403" ] && ok "RBAC: analyste n'accède pas au bilan de qualification (403)" || ko "RBAC bilan ($qra)"
 curl -s -b /tmp/adm.txt -X PATCH "$F/api/backend/admin/rules/alerting.rules" -H "Content-Type: application/json" -d "{\"value\": $RULES_BACKUP}" >/dev/null
 
 echo "════════ 7. AUDIT (RG-13) ════════"

@@ -14,7 +14,8 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
     "seed": "ts-node prisma/seed.ts",
-    "generate:data": "ts-node prisma/generate-synthetic.ts"
+    "generate:data": "ts-node prisma/generate-synthetic.ts",
+    "evaluate:alerting": "ts-node prisma/evaluate-alerting.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

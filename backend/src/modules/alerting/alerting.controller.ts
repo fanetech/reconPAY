@@ -29,6 +29,17 @@ export class AlertingController {
   }
 
   /**
+   * Bilan de qualification par règle (RG-12) : ce que les humains ont décidé
+   * des alertes émises, pour guider l'ajustement des seuils. Réservé aux
+   * profils habilités à paramétrer (SUPERVISOR pour le suivi, ADMIN qui agit).
+   */
+  @Roles(Role.SUPERVISOR, Role.ADMIN)
+  @Get('qualification-report')
+  qualificationReport(@CurrentUser() user: AuthUser) {
+    return this.service.qualificationReport(user.organizationId);
+  }
+
+  /**
    * Lignes du registre à l'origine de l'alerte (détail). `ref` filtre sur la
    * référence ou la clé de rapprochement. Consultation : tous les rôles.
    */
