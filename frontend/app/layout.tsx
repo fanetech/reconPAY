@@ -13,8 +13,17 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
+  // Le thème par défaut étant fixé (sombre, sans détection système), la classe
+  // est connue dès le rendu serveur : la poser ici évite que next-themes ne
+  // l'ajoute après coup, ce qui provoquait un décalage d'hydratation
+  // (React #418) sur toutes les pages.
   return (
-    <html lang="fr" suppressHydrationWarning>
+    <html
+      lang="fr"
+      className="dark"
+      style={{ colorScheme: 'dark' }}
+      suppressHydrationWarning
+    >
       <body>
         <ThemeProvider
           attribute="class"

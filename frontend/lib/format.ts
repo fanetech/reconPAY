@@ -1,3 +1,13 @@
+/**
+ * Fuseau fixé pour le formatage.
+ *
+ * Sans cela, un Server Component formate avec le fuseau du conteneur (UTC)
+ * et le navigateur re-formate avec celui de l'utilisateur : les deux chaînes
+ * diffèrent et React signale un décalage d'hydratation (#418). Le domaine
+ * étant l'UEMOA, Ouagadougou est la référence métier.
+ */
+const FIXED_LOCALE = { timeZone: 'Africa/Ouagadougou' } as const;
+
 /** Formate un montant FCFA (string BigInt) avec séparateurs de milliers. */
 export function formatFcfa(amount: string | null | undefined): string {
   if (amount === null || amount === undefined || amount === '') return '—';
@@ -8,7 +18,11 @@ export function formatFcfa(amount: string | null | undefined): string {
 
 export function formatDate(iso: string | null | undefined): string {
   if (!iso) return '—';
-  return new Date(iso).toLocaleString('fr-FR');
+  return new Date(iso).toLocaleString('fr-FR', {
+    ...FIXED_LOCALE,
+    dateStyle: 'short',
+    timeStyle: 'short',
+  });
 }
 
 export function formatPercent(rate: number): string {
