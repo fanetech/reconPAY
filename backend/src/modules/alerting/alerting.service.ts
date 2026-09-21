@@ -123,9 +123,12 @@ export class AlertingService {
       this.prisma.ledgerEntry.count({ where }),
       this.prisma.ledgerEntry.findMany({
         where,
-        // Les écarts d'abord (DISCREPANCY < MATCHED alphabétiquement), puis
-        // les plus récents : l'analyste voit d'emblée ce qui pose problème.
-        orderBy: [{ status: 'asc' }, { valueDate: 'desc' }],
+        // Les écarts d'abord, puis les plus récents : l'analyste voit
+        // d'emblée ce qui pose problème. PostgreSQL trie un enum par ordre
+        // de DÉCLARATION (STAGED, LOADED, MATCHED, UNMATCHED, DISCREPANCY),
+        // pas alphabétiquement — d'où le tri décroissant qui place
+        // DISCREPANCY en tête.
+        orderBy: [{ status: 'desc' }, { valueDate: 'desc' }],
         take: ENTRIES_PAGE_SIZE,
         select: {
           id: true,
