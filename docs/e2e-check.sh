@@ -73,6 +73,37 @@ RUN2=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/match/run" 
 mr2=$(echo "$RUN2" | jq_get matchedCount)
 [ "$mr2" = "6" ] && ok "Re-run idempotent (6 appariés, pas 0)" || ko "Re-run ($mr2)"
 
+echo "════════ 4b. WORKFLOW DES ÉCARTS (RG-06/RG-07) ════════"
+DID=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/discrepancies" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d[0]["id"] if d else "")')
+tk=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/discrepancies/$DID/take")
+[ "$tk" = "201" -o "$tk" = "200" ] && ok "Prise en charge d'un écart par l'analyste" || ko "Prise en charge ($tk)"
+pr=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/discrepancies/$DID/propose" -H "Content-Type: application/json" \
+  -d '{"amountGap":"12000","comment":"Frais conformes au bareme partenaire."}' | jq_get status)
+[ "$pr" = "TO_ADJUST" ] && ok "Proposition d'ajustement → en attente de validation" || ko "Proposition ($pr)"
+# RG-06 : l'analyste ne valide pas un ajustement financier.
+av=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/discrepancies/$DID/validate")
+[ "$av" = "403" ] && ok "RG-06: l'analyste ne valide pas un ajustement (403)" || ko "RG-06 analyste ($av)"
+# L'ADMIN non plus (matrice §7 : il ne traite pas les écarts).
+dv=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/adm.txt -X POST "$F/api/backend/campaigns/$CID/discrepancies/$DID/validate")
+[ "$dv" = "403" ] && ok "RBAC: l'ADMIN ne valide pas un ajustement (403)" || ko "RBAC admin ajustement ($dv)"
+sv=$(curl -s -b /tmp/sup.txt -X POST "$F/api/backend/campaigns/$CID/discrepancies/$DID/validate" | jq_get status)
+[ "$sv" = "RESOLVED" ] && ok "RG-06: le superviseur valide l'ajustement → résolu" || ko "Validation superviseur ($sv)"
+# RG-07 : un superviseur qui propose ne valide pas sa propre proposition.
+DID2=$(curl -s -b /tmp/sup.txt "$F/api/backend/campaigns/$CID/discrepancies?status=OPEN" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d[0]["id"] if d else "")')
+if [ -n "$DID2" ]; then
+  curl -s -o /dev/null -b /tmp/sup.txt -X POST "$F/api/backend/campaigns/$CID/discrepancies/$DID2/propose" -H "Content-Type: application/json" \
+    -d '{"comment":"Ajustement propose par le superviseur lui-meme."}'
+  own=$(curl -s -b /tmp/sup.txt -X POST "$F/api/backend/campaigns/$CID/discrepancies/$DID2/validate" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d.get("statusCode",""))')
+  [ "$own" = "400" ] && ok "RG-07: nul ne valide son propre ajustement (400)" || ko "RG-07 auto-validation ($own)"
+else
+  ko "RG-07: aucun écart ouvert disponible"
+fi
+# Le travail humain doit survivre a un recalcul.
+before=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/discrepancies?status=RESOLVED" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)))')
+curl -s -o /dev/null -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/match/run" -H "Content-Type: application/json" -d '{"mode":"GLOBAL"}'
+after=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/discrepancies?status=RESOLVED" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)))')
+[ "$before" = "$after" ] && [ "$after" != "0" ] && ok "Écarts traités préservés au recalcul ($after résolu(s))" || ko "Survie au recalcul ($before → $after)"
+
 echo "════════ 5. SUGGESTIONS PAR SIMILARITÉ ════════"
 sg=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/match/suggestions" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("list" if isinstance(d,list) else "err")')
 [ "$sg" = "list" ] && ok "Endpoint suggestions (liste scorée, déterministe)" || ko "Suggestions ($sg)"

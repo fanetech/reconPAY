@@ -1,0 +1,120 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { DiscrepancyStatus, Role } from '@prisma/client';
+import { DiscrepancyService } from './discrepancy.service';
+import {
+  DiscardDto,
+  EscalateDiscrepancyDto,
+  ProposeAdjustmentDto,
+  RejectAdjustmentDto,
+} from './dto/discrepancy.dto';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { Audit } from '../../common/decorators/audit.decorator';
+import { CampaignOwnershipGuard } from '../../common/guards/campaign-ownership.guard';
+import {
+  AuthUser,
+  CurrentUser,
+} from '../../common/decorators/current-user.decorator';
+
+/**
+ * Workflow des écarts. La matrice des permissions (§7) distingue deux rôles :
+ * l'analyste et le superviseur traitent les écarts, mais **seul le
+ * superviseur valide un ajustement financier** — et jamais le sien (RG-07).
+ * L'administrateur, lui, n'intervient pas sur les écarts.
+ */
+@UseGuards(CampaignOwnershipGuard)
+@Controller('campaigns/:campaignId/discrepancies')
+export class DiscrepancyController {
+  constructor(private readonly service: DiscrepancyService) {}
+
+  @Get()
+  list(
+    @Param('campaignId') campaignId: string,
+    @Query('status') status?: DiscrepancyStatus,
+  ) {
+    return this.service.list(campaignId, status);
+  }
+
+  @Get('counts')
+  counts(@Param('campaignId') campaignId: string) {
+    return this.service.counts(campaignId);
+  }
+
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('DISCREPANCY_TAKE', 'CampaignDiscrepancy')
+  @Post(':id/take')
+  take(
+    @Param('campaignId') campaignId: string,
+    @Param('id') id: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.take(campaignId, id, user.userId);
+  }
+
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('DISCREPANCY_PROPOSE_ADJUSTMENT', 'CampaignDiscrepancy')
+  @Post(':id/propose')
+  propose(
+    @Param('campaignId') campaignId: string,
+    @Param('id') id: string,
+    @Body() dto: ProposeAdjustmentDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.proposeAdjustment(campaignId, id, dto, user.userId);
+  }
+
+  /** RG-06 : la validation d'un ajustement financier est réservée au superviseur. */
+  @Roles(Role.SUPERVISOR)
+  @Audit('DISCREPANCY_VALIDATE_ADJUSTMENT', 'CampaignDiscrepancy')
+  @Post(':id/validate')
+  validate(
+    @Param('campaignId') campaignId: string,
+    @Param('id') id: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.validateAdjustment(campaignId, id, user.userId);
+  }
+
+  @Roles(Role.SUPERVISOR)
+  @Audit('DISCREPANCY_REJECT_ADJUSTMENT', 'CampaignDiscrepancy')
+  @Post(':id/reject')
+  reject(
+    @Param('campaignId') campaignId: string,
+    @Param('id') id: string,
+    @Body() dto: RejectAdjustmentDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.rejectAdjustment(campaignId, id, dto, user.userId);
+  }
+
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('DISCREPANCY_DISCARD', 'CampaignDiscrepancy')
+  @Post(':id/discard')
+  discard(
+    @Param('campaignId') campaignId: string,
+    @Param('id') id: string,
+    @Body() dto: DiscardDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.discard(campaignId, id, dto, user.userId);
+  }
+
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('DISCREPANCY_ESCALATE', 'CampaignDiscrepancy')
+  @Post(':id/escalate')
+  escalate(
+    @Param('campaignId') campaignId: string,
+    @Param('id') id: string,
+    @Body() dto: EscalateDiscrepancyDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.escalate(campaignId, id, dto, user.userId);
+  }
+}

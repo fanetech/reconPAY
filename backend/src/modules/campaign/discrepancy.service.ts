@@ -1,0 +1,215 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { CampaignDiscrepancy, DiscrepancyStatus, Prisma } from '@prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import {
+  DiscardDto,
+  EscalateDiscrepancyDto,
+  ProposeAdjustmentDto,
+  RejectAdjustmentDto,
+} from './dto/discrepancy.dto';
+
+/**
+ * Workflow de traitement des écarts et de validation des ajustements
+ * financiers.
+ *
+ * Un « ajustement financier » est la décision d'acter qu'un écart de montant
+ * est justifié et de clôturer la ligne. C'est le point du système où de
+ * l'argent peut être effacé d'un trait de plume, d'où deux garde-fous
+ * réglementaires :
+ *   - RG-06 : la validation revient à un superviseur ;
+ *   - RG-07 : nul ne valide son propre ajustement (séparation des tâches).
+ *
+ * Parcours : OPEN → IN_PROGRESS → TO_ADJUST → RESOLVED, avec sortie possible
+ * vers DISCARDED (faux écart) ou ESCALATED (cas à arbitrer).
+ */
+@Injectable()
+export class DiscrepancyService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Charge un écart en vérifiant qu'il appartient bien à la campagne : une
+   * référence étrangère est un 404, jamais une fuite d'information.
+   */
+  private async get(
+    campaignId: string,
+    id: string,
+  ): Promise<CampaignDiscrepancy> {
+    const found = await this.prisma.campaignDiscrepancy.findFirst({
+      where: { id, campaignId },
+    });
+    if (!found) throw new NotFoundException('Écart introuvable.');
+    return found;
+  }
+
+  /** Écarts de la campagne, les plus récemment modifiés d'abord. */
+  async list(campaignId: string, status?: DiscrepancyStatus) {
+    return this.prisma.campaignDiscrepancy.findMany({
+      where: { campaignId, ...(status ? { status } : {}) },
+      orderBy: { updatedAt: 'desc' },
+      take: 500,
+    });
+  }
+
+  /** Compteurs par statut, pour les filtres et les badges de l'écran. */
+  async counts(campaignId: string): Promise<Record<string, number>> {
+    const rows = await this.prisma.campaignDiscrepancy.groupBy({
+      by: ['status'],
+      where: { campaignId },
+      _count: true,
+    });
+    const out: Record<string, number> = {};
+    for (const r of rows) out[r.status] = r._count;
+    return out;
+  }
+
+  /** Prise en charge : l'écart est attribué à celui qui l'instruit. */
+  async take(campaignId: string, id: string, userId: string) {
+    const d = await this.get(campaignId, id);
+    if (d.status !== DiscrepancyStatus.OPEN) {
+      throw new BadRequestException(
+        'Seul un écart ouvert peut être pris en charge.',
+      );
+    }
+    return this.prisma.campaignDiscrepancy.update({
+      where: { id },
+      data: { status: DiscrepancyStatus.IN_PROGRESS, assignedTo: userId },
+    });
+  }
+
+  /**
+   * Proposition d'ajustement financier : l'instructeur consigne le montant et
+   * sa justification, puis la ligne part en validation. Il ne clôture pas
+   * lui-même — c'est le sens de RG-06.
+   */
+  async proposeAdjustment(
+    campaignId: string,
+    id: string,
+    dto: ProposeAdjustmentDto,
+    userId: string,
+  ) {
+    const d = await this.get(campaignId, id);
+    if (
+      d.status !== DiscrepancyStatus.OPEN &&
+      d.status !== DiscrepancyStatus.IN_PROGRESS
+    ) {
+      throw new BadRequestException(
+        "Cet écart n'est plus au stade de l'instruction.",
+      );
+    }
+    const data: Prisma.CampaignDiscrepancyUpdateInput = {
+      status: DiscrepancyStatus.TO_ADJUST,
+      resolvedBy: userId,
+      comment: dto.comment,
+    };
+    // Le montant reste facultatif : tous les écarts ne portent pas un gap
+    // chiffré (une ligne manquante chez le partenaire, par exemple).
+    if (dto.amountGap !== undefined) data.amountGap = BigInt(dto.amountGap);
+
+    return this.prisma.campaignDiscrepancy.update({ where: { id }, data });
+  }
+
+  /**
+   * Validation de l'ajustement par un superviseur (RG-06), refusée si
+   * l'auteur de la proposition tente de la valider lui-même (RG-07).
+   */
+  async validateAdjustment(campaignId: string, id: string, userId: string) {
+    const d = await this.get(campaignId, id);
+    if (d.status !== DiscrepancyStatus.TO_ADJUST) {
+      throw new BadRequestException(
+        "Seul un ajustement en attente de validation peut être validé.",
+      );
+    }
+    if (d.resolvedBy === userId) {
+      throw new BadRequestException(
+        'Séparation des tâches : vous avez proposé cet ajustement, un autre ' +
+          'superviseur doit le valider.',
+      );
+    }
+    return this.prisma.campaignDiscrepancy.update({
+      where: { id },
+      data: { status: DiscrepancyStatus.RESOLVED, validatedBy: userId },
+    });
+  }
+
+  /**
+   * Refus de l'ajustement : la main revient à l'instructeur. `resolvedBy` est
+   * effacé pour que la reprise soit une nouvelle proposition à part entière,
+   * et le motif du refus est conservé dans le commentaire.
+   */
+  async rejectAdjustment(
+    campaignId: string,
+    id: string,
+    dto: RejectAdjustmentDto,
+    userId: string,
+  ) {
+    const d = await this.get(campaignId, id);
+    if (d.status !== DiscrepancyStatus.TO_ADJUST) {
+      throw new BadRequestException(
+        "Seul un ajustement en attente de validation peut être refusé.",
+      );
+    }
+    if (d.resolvedBy === userId) {
+      throw new BadRequestException(
+        'Séparation des tâches : vous avez proposé cet ajustement, un autre ' +
+          'superviseur doit statuer.',
+      );
+    }
+    return this.prisma.campaignDiscrepancy.update({
+      where: { id },
+      data: {
+        status: DiscrepancyStatus.IN_PROGRESS,
+        resolvedBy: null,
+        comment: `Ajustement refusé : ${dto.comment}`,
+      },
+    });
+  }
+
+  /** Écart jugé non fondé : classé sans incidence financière. */
+  async discard(
+    campaignId: string,
+    id: string,
+    dto: DiscardDto,
+    userId: string,
+  ) {
+    const d = await this.get(campaignId, id);
+    if (
+      d.status === DiscrepancyStatus.RESOLVED ||
+      d.status === DiscrepancyStatus.DISCARDED
+    ) {
+      throw new BadRequestException('Cet écart est déjà clôturé.');
+    }
+    return this.prisma.campaignDiscrepancy.update({
+      where: { id },
+      data: {
+        status: DiscrepancyStatus.DISCARDED,
+        resolvedBy: userId,
+        comment: dto.comment,
+      },
+    });
+  }
+
+  /** Escalade vers un superviseur pour arbitrage. */
+  async escalate(
+    campaignId: string,
+    id: string,
+    dto: EscalateDiscrepancyDto,
+    userId: string,
+  ) {
+    const d = await this.get(campaignId, id);
+    if (d.status === DiscrepancyStatus.RESOLVED) {
+      throw new BadRequestException('Cet écart est déjà clôturé.');
+    }
+    return this.prisma.campaignDiscrepancy.update({
+      where: { id },
+      data: {
+        status: DiscrepancyStatus.ESCALATED,
+        assignedTo: d.assignedTo ?? userId,
+        comment: dto.comment ?? d.comment,
+      },
+    });
+  }
+}

@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import {
+  DiscrepancyStatus,
   LedgerSide,
   LedgerStatus,
   MatchMode,
@@ -84,9 +85,15 @@ export class MatchService {
     // (MATCHED/DISCREPANCY/UNMATCHED → LOADED) et on purge tous les
     // résultats/écarts, quel que soit le mode. Le run n'apparie ensuite que
     // les lignes du périmètre choisi ; les autres restent « à traiter ».
+    // Seuls les écarts encore OUVERTS sont purgés : un écart pris en charge,
+    // proposé à l'ajustement, validé, écarté ou escaladé porte une décision
+    // humaine et doit survivre au recalcul — sinon le travail de l'analyste
+    // et la validation du superviseur disparaîtraient au prochain run.
     await this.prisma.$transaction([
       this.prisma.matchResult.deleteMany({ where: { campaignId } }),
-      this.prisma.campaignDiscrepancy.deleteMany({ where: { campaignId } }),
+      this.prisma.campaignDiscrepancy.deleteMany({
+        where: { campaignId, status: DiscrepancyStatus.OPEN },
+      }),
       this.prisma.ledgerEntry.updateMany({
         where: { campaignId, status: { not: LedgerStatus.STAGED } },
         data: { status: LedgerStatus.LOADED },
@@ -155,8 +162,21 @@ export class MatchService {
         });
       }
       if (outcome.discrepancies.length > 0) {
+        // Ne pas redoubler un écart conservé : si la même paire porte déjà
+        // une décision humaine, le recalcul ne doit pas en créer une copie
+        // à l'état OPEN à côté.
+        const preserved = await tx.campaignDiscrepancy.findMany({
+          where: { campaignId },
+          select: { leftEntryId: true, rightEntryId: true },
+        });
+        const preservedKeys = new Set(
+          preserved.map((d) => `${d.leftEntryId ?? ''}:${d.rightEntryId ?? ''}`),
+        );
+        const fresh = outcome.discrepancies.filter(
+          (d) => !preservedKeys.has(`${d.leftEntryId ?? ''}:${d.rightEntryId ?? ''}`),
+        );
         await tx.campaignDiscrepancy.createMany({
-          data: outcome.discrepancies.map((d) => ({
+          data: fresh.map((d) => ({
             campaignId,
             leftEntryId: d.leftEntryId,
             rightEntryId: d.rightEntryId,

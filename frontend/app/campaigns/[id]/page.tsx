@@ -8,6 +8,7 @@ import { RulesEditor } from '@/components/campaign/RulesEditor';
 import { ImportManager } from '@/components/campaign/ImportManager';
 import { MatchManager } from '@/components/campaign/MatchManager';
 import { ManualMatch } from '@/components/campaign/ManualMatch';
+import { DiscrepancyWorkflow } from '@/components/campaign/DiscrepancyWorkflow';
 import { AlertsPanel } from '@/components/campaign/AlertsPanel';
 import { IndicatorsPanel } from '@/components/campaign/IndicatorsPanel';
 import { PartnerSettlementsPanel } from '@/components/campaign/PartnerSettlementsPanel';
@@ -88,6 +89,13 @@ export default async function CampaignDetailPage({
             <div className="space-y-6">
               {/* Rapprochement automatique (run, stats, écarts détaillés + export). */}
               <MatchManager campaignId={c.id} />
+              {/* Traitement des écarts : proposition d'ajustement puis
+                  validation par un superviseur (RG-06/RG-07). */}
+              <DiscrepancyWorkflow
+                campaignId={c.id}
+                role={user!.role}
+                userId={user!.userId}
+              />
               {/* Appariement manuel + suggestions par similarité sur les lignes non résolues. */}
               <ManualMatch campaignId={c.id} />
             </div>
