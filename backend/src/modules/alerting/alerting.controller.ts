@@ -10,6 +10,7 @@ import {
 import { AlertStatus, Role } from '@prisma/client';
 import { AlertingService } from './alerting.service';
 import { QualifyBatchDto } from './dto/qualify-batch.dto';
+import { EscalateBatchDto } from './dto/escalate-batch.dto';
 import { AlertEvaluatorService } from './alert-evaluator.service';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { Audit } from '../../common/decorators/audit.decorator';
@@ -75,6 +76,18 @@ export class AlertingController {
   @Post('qualify-batch')
   qualifyBatch(@Body() dto: QualifyBatchDto, @CurrentUser() user: AuthUser) {
     return this.service.qualifyBatch(dto.ids, dto.status, user);
+  }
+
+  /**
+   * Escalade en lot : une note d'investigation commune pour un groupe
+   * d'alertes relevant du même incident. Chaque alerte garde son auteur
+   * d'escalade, donc la séparation des tâches à la clôture s'applique.
+   */
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('ALERT_ESCALATE_BATCH', 'Alert')
+  @Post('escalate-batch')
+  escalateBatch(@Body() dto: EscalateBatchDto, @CurrentUser() user: AuthUser) {
+    return this.service.escalateBatch(dto.ids, dto.note, user);
   }
 
   /** Escalade d'une alerte confirmée vers un superviseur (note de suivi). */

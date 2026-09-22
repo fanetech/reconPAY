@@ -1,7 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Eye, Gauge, Loader2, ShieldAlert, ShieldX } from 'lucide-react';
+import {
+  ArrowUpCircle,
+  Eye,
+  Gauge,
+  Loader2,
+  ShieldAlert,
+  ShieldX,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { AlertActions } from '@/components/AlertActions';
@@ -53,6 +60,8 @@ export function AlertsPanel({
   // effacerait le jugement de quelqu'un d'autre.
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [batchBusy, setBatchBusy] = useState(false);
+  // Note d'investigation commune, saisie une fois pour l'escalade du groupe.
+  const [escalateNote, setEscalateNote] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/backend/campaigns/${campaignId}/alerts`, {
@@ -61,6 +70,7 @@ export function AlertsPanel({
     if (res.ok) {
       setAlerts(await res.json());
       setSelected(new Set());
+      setEscalateNote(null);
     }
   }, [campaignId]);
 
@@ -125,9 +135,49 @@ export function AlertsPanel({
     }
   }
 
+  /** Escalade le groupe avec une note d'investigation unique. */
+  async function escalateBatch() {
+    if (selected.size === 0 || !escalateNote || escalateNote.trim().length < 5) return;
+    setBatchBusy(true);
+    setMsg(null);
+    try {
+      const res = await fetch('/api/backend/alerts/escalate-batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: [...selected], note: escalateNote.trim() }),
+      });
+      const d = await res.json();
+      if (res.ok) {
+        setMsg(
+          `${d.escalated} alerte(s) escaladée(s)` +
+            (d.skipped > 0
+              ? `, ${d.skipped} ignorée(s) (à qualifier d'abord).`
+              : '.'),
+        );
+      } else {
+        setMsg(Array.isArray(d.message) ? d.message.join(' ') : d.message);
+      }
+      await load();
+    } finally {
+      setBatchBusy(false);
+    }
+  }
+
   const canAct = role === 'ANALYST' || role === 'SUPERVISOR';
   const openIds = alerts.filter((a) => a.status === 'OPEN').map((a) => a.id);
-  const allSelected = openIds.length > 0 && selected.size === openIds.length;
+  // Escaladables : déjà examinées. Une alerte ouverte n'a pas été analysée,
+  // un faux positif n'a rien à transmettre.
+  const escalatableIds = alerts
+    .filter((a) => a.status === 'CONFIRMED' || a.status === 'WATCHING')
+    .map((a) => a.id);
+  const selectableIds = [...openIds, ...escalatableIds];
+  const allSelected =
+    selectableIds.length > 0 && selected.size === selectableIds.length;
+  // Ce que la sélection courante permet de faire.
+  const selectedOpen = [...selected].filter((id) => openIds.includes(id)).length;
+  const selectedEscalatable = [...selected].filter((id) =>
+    escalatableIds.includes(id),
+  ).length;
 
   return (
     <div className="space-y-4">
@@ -150,7 +200,7 @@ export function AlertsPanel({
         )}
       </div>
 
-      {canAct && openIds.length > 0 && (
+      {canAct && selectableIds.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/30 px-4 py-3">
           <label className="flex cursor-pointer items-center gap-2 text-sm">
             <input
@@ -158,12 +208,12 @@ export function AlertsPanel({
               className="h-4 w-4 cursor-pointer accent-primary"
               checked={allSelected}
               onChange={() =>
-                setSelected(allSelected ? new Set() : new Set(openIds))
+                setSelected(allSelected ? new Set() : new Set(selectableIds))
               }
             />
             Tout sélectionner
             <span className="text-muted-foreground">
-              ({openIds.length} alerte(s) ouverte(s))
+              ({openIds.length} à qualifier, {escalatableIds.length} à escalader)
             </span>
           </label>
 
@@ -173,44 +223,97 @@ export function AlertsPanel({
                 {selected.size} sélectionnée(s)
               </span>
               <div className="flex flex-wrap gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={batchBusy}
-                  className="text-destructive"
-                  onClick={() => qualifyBatch('CONFIRMED')}
-                >
-                  {batchBusy ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <ShieldAlert className="h-3.5 w-3.5" />
-                  )}
-                  Confirmer
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={batchBusy}
-                  onClick={() => qualifyBatch('FALSE_POSITIVE')}
-                >
-                  <ShieldX className="h-3.5 w-3.5" />
-                  Faux positif
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={batchBusy}
-                  className="text-warning"
-                  onClick={() => qualifyBatch('WATCHING')}
-                >
-                  <Eye className="h-3.5 w-3.5" />
-                  Surveiller
-                </Button>
+                {/* Qualifications : sur les alertes encore ouvertes. */}
+                {selectedOpen > 0 && (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={batchBusy}
+                      className="text-destructive"
+                      onClick={() => qualifyBatch('CONFIRMED')}
+                    >
+                      {batchBusy ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ShieldAlert className="h-3.5 w-3.5" />
+                      )}
+                      Confirmer ({selectedOpen})
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={batchBusy}
+                      onClick={() => qualifyBatch('FALSE_POSITIVE')}
+                    >
+                      <ShieldX className="h-3.5 w-3.5" />
+                      Faux positif ({selectedOpen})
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={batchBusy}
+                      className="text-warning"
+                      onClick={() => qualifyBatch('WATCHING')}
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      Surveiller ({selectedOpen})
+                    </Button>
+                  </>
+                )}
+                {/* Escalade : sur les alertes déjà qualifiées. */}
+                {selectedEscalatable > 0 && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={batchBusy}
+                    className="text-warning"
+                    onClick={() => setEscalateNote(escalateNote ?? '')}
+                  >
+                    <ArrowUpCircle className="h-3.5 w-3.5" />
+                    Escalader ({selectedEscalatable})
+                  </Button>
+                )}
               </div>
-              <span className="text-xs text-muted-foreground">
-                L&apos;escalade et la clôture restent individuelles.
-              </span>
             </>
+          )}
+
+          {/* Note d'investigation commune au groupe escaladé. */}
+          {escalateNote !== null && selectedEscalatable > 0 && (
+            <div className="w-full space-y-2 border-t pt-3">
+              <p className="text-sm">
+                Escalader {selectedEscalatable} alerte(s) vers un superviseur,
+                avec une note commune :
+              </p>
+              <textarea
+                value={escalateNote}
+                onChange={(e) => setEscalateNote(e.target.value)}
+                placeholder="Note d'investigation (ex. incident partenaire confirmé, à arbitrer)…"
+                className="h-20 w-full rounded-md border border-input bg-background p-2 text-sm"
+              />
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  disabled={batchBusy || escalateNote.trim().length < 5}
+                  onClick={escalateBatch}
+                >
+                  {batchBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  Confirmer l&apos;escalade du groupe
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setEscalateNote(null)}
+                >
+                  Annuler
+                </Button>
+                {escalateNote.trim().length > 0 && escalateNote.trim().length < 5 && (
+                  <span className="text-xs text-muted-foreground">
+                    Note trop courte (5 caractères minimum).
+                  </span>
+                )}
+              </div>
+            </div>
           )}
         </div>
       )}
@@ -244,8 +347,9 @@ export function AlertsPanel({
             className={`cursor-pointer border-l-4 transition-colors hover:bg-muted/40 ${ACCENT[a.severity]} ${qualified ? 'opacity-60' : ''}`}
           >
             <CardContent className="flex flex-wrap items-start justify-between gap-4 p-5">
-              {/* Sélection pour le lot : uniquement sur les alertes ouvertes. */}
-              {canAct && a.status === 'OPEN' && (
+              {/* Sélection pour le lot : à qualifier (OPEN) ou à escalader
+                  (déjà examinées). Les états terminaux ne bougent plus. */}
+              {canAct && selectableIds.includes(a.id) && (
                 <input
                   type="checkbox"
                   className="mt-1 h-4 w-4 cursor-pointer accent-primary"

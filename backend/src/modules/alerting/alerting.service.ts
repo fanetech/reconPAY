@@ -29,6 +29,16 @@ const BATCH_QUALIFIABLE: AlertStatus[] = [
   AlertStatus.WATCHING,
 ];
 
+/**
+ * Statuts escaladables en lot : une alerte doit avoir été examinée avant
+ * d'être transmise à un superviseur. Une alerte encore OUVERTE n'a fait
+ * l'objet d'aucune analyse, un faux positif n'a rien à escalader.
+ */
+const BATCH_ESCALATABLE: AlertStatus[] = [
+  AlertStatus.CONFIRMED,
+  AlertStatus.WATCHING,
+];
+
 /** Garde-fou : un lot trop large relèverait d'une purge, pas d'une qualification. */
 const BATCH_MAX = 500;
 
@@ -376,6 +386,49 @@ export class AlertingService {
         qualifiedBy: alert.qualifiedBy ?? user.userId,
       },
     });
+  }
+
+  /**
+   * Escalade en lot : une seule note d'investigation pour un groupe d'alertes
+   * qui relèvent du même incident.
+   *
+   * L'escalade reste nominative — `escalatedBy` est renseigné pour chacune,
+   * donc la séparation des tâches à la clôture s'applique comme pour une
+   * escalade individuelle. Ce qui est mutualisé, c'est le geste et la note,
+   * pas la responsabilité.
+   *
+   * Seules les alertes **déjà qualifiées** (confirmées ou sous surveillance)
+   * peuvent partir : escalader une alerte non examinée reviendrait à
+   * transmettre au superviseur un travail d'analyse non fait.
+   */
+  async escalateBatch(
+    ids: string[],
+    note: string,
+    user: AuthUser,
+  ): Promise<{ escalated: number; skipped: number }> {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return { escalated: 0, skipped: 0 };
+    if (unique.length > BATCH_MAX) {
+      throw new BadRequestException(
+        `Maximum ${BATCH_MAX} alertes par lot (${unique.length} demandées).`,
+      );
+    }
+
+    const { count } = await this.prisma.alert.updateMany({
+      where: {
+        id: { in: unique },
+        status: { in: BATCH_ESCALATABLE },
+        campaign: { organizationId: user.organizationId },
+      },
+      data: {
+        status: AlertStatus.ESCALATED,
+        escalatedTo: null, // file commune des superviseurs
+        escalatedBy: user.userId,
+        note,
+      },
+    });
+
+    return { escalated: count, skipped: unique.length - count };
   }
 
   /**

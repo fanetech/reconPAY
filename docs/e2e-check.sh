@@ -124,7 +124,8 @@ AID=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/alerts" | python3 -c
 q=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/an.txt -X POST "$F/api/backend/alerts/$AID/qualify" -H "Content-Type: application/json" -d '{"status":"FALSE_POSITIVE"}')
 [ "$q" = "200" -o "$q" = "201" ] && ok "Qualification d'alerte (RG-12: guide l'ajustement des seuils)" || ko "Qualification ($q)"
 # Qualification en lot : seules les alertes OUVERTES de la structure sont
-# touchées ; une alerte déjà tranchée est ignorée, pas écrasée.
+# touchées ; une alerte déjà tranchée est ignorée, pas écrasée. L'escalade a
+# son propre endpoint (note commune obligatoire), testé plus bas.
 # On ne prend qu'UNE alerte ouverte : le lot doit rester démonstratif sans
 # assécher les alertes dont les tests suivants (escalade) ont besoin.
 batch_ids=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/alerts" | python3 -c '
@@ -141,9 +142,34 @@ kept=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/alerts" | python3 -
 awk "BEGIN{exit !($kept>=1)}" 2>/dev/null && ok "Lot: une alerte déjà tranchée n'est pas réécrite" || ko "Lot a écrasé une qualification ($kept)"
 # Escalade et clôture restent individuelles.
 bbad=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/alerts/qualify-batch" -H "Content-Type: application/json" -d '{"ids":["11111111-1111-4111-8111-111111111111"],"status":"ESCALATED"}' | jq_get statusCode)
-[ "$bbad" = "400" ] && ok "Lot: escalade/clôture refusées en lot (400)" || ko "Lot statut non qualifiable ($bbad)"
+[ "$bbad" = "400" ] && ok "Lot de qualification: statut non qualifiable refusé (400)" || ko "Lot statut non qualifiable ($bbad)"
 badm=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/adm.txt -X POST "$F/api/backend/alerts/qualify-batch" -H "Content-Type: application/json" -d '{"ids":["11111111-1111-4111-8111-111111111111"],"status":"CONFIRMED"}')
 [ "$badm" = "403" ] && ok "RBAC: l'ADMIN ne qualifie pas en lot (403)" || ko "RBAC lot admin ($badm)"
+# Escalade en lot : note commune, uniquement sur les alertes déjà qualifiées.
+esc_ids=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/alerts" | python3 -c '
+import sys, json
+alerts = json.load(sys.stdin)
+ok_ids = [a["id"] for a in alerts if a["status"] in ("CONFIRMED", "WATCHING")]
+no_ids = [a["id"] for a in alerts if a["status"] == "FALSE_POSITIVE"][:1]
+print(json.dumps(ok_ids + no_ids))')
+eres=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/alerts/escalate-batch" -H "Content-Type: application/json" \
+  -d "{\"ids\":$esc_ids,\"note\":\"Incident partenaire confirme, a arbitrer.\"}")
+eesc=$(echo "$eres" | jq_get escalated)
+awk "BEGIN{exit !($eesc>=1)}" 2>/dev/null && ok "Escalade en lot ($eesc alerte(s), note commune)" || ko "Escalade en lot ($eres)"
+# Un faux positif n'est pas escaladable : il doit être ignoré, pas escaladé.
+efp=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/alerts" | python3 -c 'import sys,json;print(len([a for a in json.load(sys.stdin) if a["status"]=="FALSE_POSITIVE"]))')
+awk "BEGIN{exit !($efp>=1)}" 2>/dev/null && ok "Lot: un faux positif n'est pas escaladé" || ko "Faux positif escaladé ($efp)"
+# La note d'investigation est obligatoire et explicite.
+enote=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/alerts/escalate-batch" -H "Content-Type: application/json" -d '{"ids":["11111111-1111-4111-8111-111111111111"],"note":"ok"}' | jq_get statusCode)
+[ "$enote" = "400" ] && ok "Lot: note d'investigation obligatoire (400)" || ko "Note lot ($enote)"
+# L'escalade en lot reste nominative : la séparation des tâches s'applique.
+esc_one=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/alerts" | python3 -c 'import sys,json;a=[x for x in json.load(sys.stdin) if x["status"]=="ESCALATED"];print(a[0]["id"] if a else "")')
+if [ -n "$esc_one" ]; then
+  esc_self=$(curl -s -b /tmp/sup.txt "$F/api/backend/campaigns/$CID/alerts" >/dev/null; curl -s -o /dev/null -w '%{http_code}' -b /tmp/an.txt -X POST "$F/api/backend/alerts/$esc_one/resolve" -H "Content-Type: application/json" -d '{"note":"cloture"}')
+  [ "$esc_self" = "403" ] && ok "Lot: l'analyste ne clôture pas (403, clôture réservée au superviseur)" || ko "Clôture analyste après lot ($esc_self)"
+fi
+eadm=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/adm.txt -X POST "$F/api/backend/alerts/escalate-batch" -H "Content-Type: application/json" -d '{"ids":["11111111-1111-4111-8111-111111111111"],"note":"tentative admin"}')
+[ "$eadm" = "403" ] && ok "RBAC: l'ADMIN n'escalade pas en lot (403)" || ko "RBAC escalade lot admin ($eadm)"
 # Séparation des tâches sur les alertes : celui qui escalade ne clôture pas.
 AID2=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/alerts" | python3 -c 'import sys,json;a=[x for x in json.load(sys.stdin) if x["status"]=="OPEN"];print(a[0]["id"] if a else "")')
 if [ -n "$AID2" ]; then
