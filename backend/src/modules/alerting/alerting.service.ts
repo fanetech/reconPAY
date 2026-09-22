@@ -22,6 +22,16 @@ export interface AlertEntry {
 
 const ENTRIES_PAGE_SIZE = 100;
 
+/** Statuts applicables en lot : les qualifications, pas les décisions engageantes. */
+const BATCH_QUALIFIABLE: AlertStatus[] = [
+  AlertStatus.CONFIRMED,
+  AlertStatus.FALSE_POSITIVE,
+  AlertStatus.WATCHING,
+];
+
+/** Garde-fou : un lot trop large relèverait d'une purge, pas d'une qualification. */
+const BATCH_MAX = 500;
+
 /**
  * Lecture et workflow de qualification des alertes. Les alertes sont générées
  * par le moteur de règles/seuils (AlertEvaluatorService) — système déterministe
@@ -295,6 +305,53 @@ export class AlertingService {
       where: { id },
       data: { status, qualifiedBy: user.userId },
     });
+  }
+
+  /**
+   * Qualification en lot (CU-11).
+   *
+   * Sur un incident large — un canal en panne génère une alerte par campagne
+   * —, qualifier une à une est un travail mécanique sans valeur ajoutée. Le
+   * lot ne porte donc que sur les **qualifications** (confirmée, faux
+   * positif, à surveiller) : l'escalade et la clôture engagent une décision
+   * nominative avec séparation des tâches, elles restent individuelles.
+   *
+   * Cloisonnement : une alerte d'une autre structure est ignorée plutôt que
+   * de faire échouer tout le lot — l'appelant ne doit rien apprendre de son
+   * existence. Le décompte renvoyé dit ce qui a réellement été appliqué.
+   */
+  async qualifyBatch(
+    ids: string[],
+    status: AlertStatus,
+    user: AuthUser,
+  ): Promise<{ updated: number; skipped: number }> {
+    if (!BATCH_QUALIFIABLE.includes(status)) {
+      throw new BadRequestException(
+        "Seules les qualifications (confirmée, faux positif, à surveiller) " +
+          'peuvent être appliquées en lot.',
+      );
+    }
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return { updated: 0, skipped: 0 };
+    if (unique.length > BATCH_MAX) {
+      throw new BadRequestException(
+        `Maximum ${BATCH_MAX} alertes par lot (${unique.length} demandées).`,
+      );
+    }
+
+    // Ne qualifier que les alertes de la structure, et seulement celles
+    // encore ouvertes : re-qualifier une décision déjà prise effacerait le
+    // jugement de quelqu'un d'autre sans qu'il l'ait demandé.
+    const { count } = await this.prisma.alert.updateMany({
+      where: {
+        id: { in: unique },
+        status: AlertStatus.OPEN,
+        campaign: { organizationId: user.organizationId },
+      },
+      data: { status, qualifiedBy: user.userId },
+    });
+
+    return { updated: count, skipped: unique.length - count };
   }
 
   /**

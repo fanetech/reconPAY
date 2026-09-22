@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { AlertStatus, Role } from '@prisma/client';
 import { AlertingService } from './alerting.service';
+import { QualifyBatchDto } from './dto/qualify-batch.dto';
 import { AlertEvaluatorService } from './alert-evaluator.service';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { Audit } from '../../common/decorators/audit.decorator';
@@ -62,6 +63,18 @@ export class AlertingController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.service.qualify(id, status, user);
+  }
+
+  /**
+   * Qualification en lot (CU-11) : même statut appliqué à une sélection.
+   * Limité aux qualifications — l'escalade et la clôture restent
+   * individuelles, elles engagent une décision nominative.
+   */
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('ALERT_QUALIFY_BATCH', 'Alert')
+  @Post('qualify-batch')
+  qualifyBatch(@Body() dto: QualifyBatchDto, @CurrentUser() user: AuthUser) {
+    return this.service.qualifyBatch(dto.ids, dto.status, user);
   }
 
   /** Escalade d'une alerte confirmée vers un superviseur (note de suivi). */

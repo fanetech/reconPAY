@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Gauge, Loader2 } from 'lucide-react';
+import { Eye, Gauge, Loader2, ShieldAlert, ShieldX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { AlertActions } from '@/components/AlertActions';
@@ -48,13 +48,56 @@ export function AlertsPanel({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [detail, setDetail] = useState<AlertDetail | null>(null);
+  // Sélection pour la qualification en lot. Seules les alertes encore
+  // ouvertes sont sélectionnables : re-qualifier une décision déjà prise
+  // effacerait le jugement de quelqu'un d'autre.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [batchBusy, setBatchBusy] = useState(false);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/backend/campaigns/${campaignId}/alerts`, {
       cache: 'no-store',
     });
-    if (res.ok) setAlerts(await res.json());
+    if (res.ok) {
+      setAlerts(await res.json());
+      setSelected(new Set());
+    }
   }, [campaignId]);
+
+  function toggle(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  /** Applique un même statut à la sélection (CU-11, en lot). */
+  async function qualifyBatch(status: string) {
+    if (selected.size === 0) return;
+    setBatchBusy(true);
+    setMsg(null);
+    try {
+      const res = await fetch('/api/backend/alerts/qualify-batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: [...selected], status }),
+      });
+      const d = await res.json();
+      if (res.ok) {
+        setMsg(
+          `${d.updated} alerte(s) qualifiée(s)` +
+            (d.skipped > 0 ? `, ${d.skipped} ignorée(s) (déjà traitée(s))` : '.'),
+        );
+      } else {
+        setMsg(Array.isArray(d.message) ? d.message.join(' ') : d.message);
+      }
+      await load();
+    } finally {
+      setBatchBusy(false);
+    }
+  }
 
   // Met à jour le statut localement (retour immédiat) puis resynchronise
   // depuis le serveur pour récupérer la note d'investigation éventuelle.
@@ -83,6 +126,8 @@ export function AlertsPanel({
   }
 
   const canAct = role === 'ANALYST' || role === 'SUPERVISOR';
+  const openIds = alerts.filter((a) => a.status === 'OPEN').map((a) => a.id);
+  const allSelected = openIds.length > 0 && selected.size === openIds.length;
 
   return (
     <div className="space-y-4">
@@ -104,6 +149,71 @@ export function AlertsPanel({
           </div>
         )}
       </div>
+
+      {canAct && openIds.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/30 px-4 py-3">
+          <label className="flex cursor-pointer items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="h-4 w-4 cursor-pointer accent-primary"
+              checked={allSelected}
+              onChange={() =>
+                setSelected(allSelected ? new Set() : new Set(openIds))
+              }
+            />
+            Tout sélectionner
+            <span className="text-muted-foreground">
+              ({openIds.length} alerte(s) ouverte(s))
+            </span>
+          </label>
+
+          {selected.size > 0 && (
+            <>
+              <span className="text-sm font-medium">
+                {selected.size} sélectionnée(s)
+              </span>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={batchBusy}
+                  className="text-destructive"
+                  onClick={() => qualifyBatch('CONFIRMED')}
+                >
+                  {batchBusy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ShieldAlert className="h-3.5 w-3.5" />
+                  )}
+                  Confirmer
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={batchBusy}
+                  onClick={() => qualifyBatch('FALSE_POSITIVE')}
+                >
+                  <ShieldX className="h-3.5 w-3.5" />
+                  Faux positif
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={batchBusy}
+                  className="text-warning"
+                  onClick={() => qualifyBatch('WATCHING')}
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  Surveiller
+                </Button>
+              </div>
+              <span className="text-xs text-muted-foreground">
+                L&apos;escalade et la clôture restent individuelles.
+              </span>
+            </>
+          )}
+        </div>
+      )}
 
       {alerts.length === 0 && (
         <Card>
@@ -134,6 +244,17 @@ export function AlertsPanel({
             className={`cursor-pointer border-l-4 transition-colors hover:bg-muted/40 ${ACCENT[a.severity]} ${qualified ? 'opacity-60' : ''}`}
           >
             <CardContent className="flex flex-wrap items-start justify-between gap-4 p-5">
+              {/* Sélection pour le lot : uniquement sur les alertes ouvertes. */}
+              {canAct && a.status === 'OPEN' && (
+                <input
+                  type="checkbox"
+                  className="mt-1 h-4 w-4 cursor-pointer accent-primary"
+                  checked={selected.has(a.id)}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={() => toggle(a.id)}
+                  aria-label="Sélectionner cette alerte"
+                />
+              )}
               <div className="min-w-0 flex-1 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <SeverityBadge severity={a.severity} />
