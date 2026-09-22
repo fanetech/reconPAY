@@ -312,15 +312,30 @@ export class AlertingService {
       data: {
         status: AlertStatus.ESCALATED,
         escalatedTo: null, // file commune des superviseurs
+        // Tracé pour la séparation des tâches : l'auteur de l'escalade ne
+        // clôturera pas lui-même l'investigation qu'il a déclenchée.
+        escalatedBy: user.userId,
         note: note ?? alert.note,
         qualifiedBy: alert.qualifiedBy ?? user.userId,
       },
     });
   }
 
-  /** Clôture d'une alerte escaladée (investigation terminée) — superviseur. */
+  /**
+   * Clôture d'une alerte escaladée (investigation terminée) — superviseur.
+   *
+   * Séparation des tâches, sur le modèle de RG-07 appliquée aux ajustements :
+   * celui qui escalade déclenche un examen, il ne le conclut pas lui-même.
+   * Un jugement sans contradicteur n'est pas un contrôle.
+   */
   async resolveAlert(id: string, note: string | undefined, user: AuthUser) {
     const alert = await this.get(id, user.organizationId);
+    if (alert.escalatedBy && alert.escalatedBy === user.userId) {
+      throw new BadRequestException(
+        'Séparation des tâches : vous avez escaladé cette alerte, un autre ' +
+          'superviseur doit clôturer l’investigation.',
+      );
+    }
     return this.prisma.alert.update({
       where: { id },
       data: {

@@ -16,18 +16,24 @@ import type { Role } from '@/lib/auth';
  * Actions de qualification/traitement d'une alerte, selon son statut :
  * OPEN → Confirmer / Faux positif / Surveiller
  * CONFIRMED, WATCHING → Escalader (vers superviseur, avec note)
- * ESCALATED → Résoudre (superviseur uniquement)
+ * ESCALATED → Résoudre (superviseur uniquement, sauf celui qui a escaladé)
  * RESOLVED, FALSE_POSITIVE → terminal (aucune action)
  */
 export function AlertActions({
   id,
   status,
   role,
+  escalatedBy,
+  userId,
   onChanged,
 }: {
   id: string;
   status: string;
   role: Role;
+  /** Auteur de l'escalade, pour la séparation des tâches. */
+  escalatedBy?: string | null;
+  /** Utilisateur courant. */
+  userId?: string;
   onChanged?: (status: string) => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
@@ -143,8 +149,17 @@ export function AlertActions({
     );
   }
 
-  // ESCALATED : seul le superviseur clôture
+  // ESCALATED : seul un superviseur clôture — et jamais celui qui a escaladé.
+  // La règle est affichée plutôt que de laisser buter sur un refus serveur.
   if (status === 'ESCALATED' && role === 'SUPERVISOR') {
+    if (escalatedBy && userId && escalatedBy === userId) {
+      return (
+        <span className="text-xs italic text-muted-foreground">
+          Vous avez escaladé cette alerte : un autre superviseur doit clôturer
+          l&apos;investigation.
+        </span>
+      );
+    }
     return (
       <Button
         size="sm"

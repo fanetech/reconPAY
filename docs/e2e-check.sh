@@ -123,6 +123,15 @@ expl=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/alerts" | python3 -
 AID=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/alerts" | python3 -c 'import sys,json;a=json.load(sys.stdin);print(a[0]["id"] if a else "")')
 q=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/an.txt -X POST "$F/api/backend/alerts/$AID/qualify" -H "Content-Type: application/json" -d '{"status":"FALSE_POSITIVE"}')
 [ "$q" = "200" -o "$q" = "201" ] && ok "Qualification d'alerte (RG-12: guide l'ajustement des seuils)" || ko "Qualification ($q)"
+# Séparation des tâches sur les alertes : celui qui escalade ne clôture pas.
+AID2=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/alerts" | python3 -c 'import sys,json;a=[x for x in json.load(sys.stdin) if x["status"]=="OPEN"];print(a[0]["id"] if a else "")')
+if [ -n "$AID2" ]; then
+  curl -s -o /dev/null -b /tmp/sup.txt -X POST "$F/api/backend/alerts/$AID2/escalate" -H "Content-Type: application/json" -d '{"note":"A verifier."}'
+  self=$(curl -s -b /tmp/sup.txt -X POST "$F/api/backend/alerts/$AID2/resolve" -H "Content-Type: application/json" -d '{"note":"cloture"}' | python3 -c 'import sys,json;print(json.load(sys.stdin).get("statusCode",""))')
+  [ "$self" = "400" ] && ok "Séparation des tâches: l'escaladeur ne clôture pas son alerte (400)" || ko "Clôture de sa propre escalade ($self)"
+else
+  ko "Aucune alerte ouverte pour tester l'escalade"
+fi
 # Une alerte qualifiée ne doit pas être recréée à l'évaluation suivante, même
 # si la condition reste vraie : sinon la décision humaine serait aussitôt
 # doublée d'une nouvelle alerte ouverte sur la même cible.

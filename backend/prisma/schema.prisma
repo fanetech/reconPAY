@@ -231,6 +231,7 @@ model Alert {
   status      AlertStatus   @default(OPEN)
   qualifiedBy String?
   escalatedTo String? // superviseur destinataire de l'escalade
+  escalatedBy String? // auteur de l'escalade — ne peut pas clôturer lui-même
   resolvedBy  String? // qui a clôturé l'investigation
   note        String? // note d'investigation / suivi
   context     Json // données de contexte (valeur observée, seuil, règle)

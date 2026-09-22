@@ -22,6 +22,8 @@ interface Alert {
   status: string;
   detectedAt: string;
   note?: string | null;
+  /** Auteur de l'escalade, pour la séparation des tâches à la clôture. */
+  escalatedBy?: string | null;
   context: Record<string, unknown>;
 }
 
@@ -35,9 +37,12 @@ const ACCENT: Record<string, string> = {
 export function AlertsPanel({
   campaignId,
   role,
+  userId,
 }: {
   campaignId: string;
   role: Role;
+  /** Utilisateur courant : sert à masquer la clôture de sa propre escalade. */
+  userId?: string;
 }) {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [busy, setBusy] = useState(false);
@@ -161,6 +166,8 @@ export function AlertsPanel({
                     id={a.id}
                     status={a.status}
                     role={role}
+                    escalatedBy={a.escalatedBy}
+                    userId={userId}
                     onChanged={(s) => onQualified(a.id, s)}
                   />
                 </div>

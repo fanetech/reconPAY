@@ -107,7 +107,7 @@ export default async function CampaignDetailPage({
             <IndicatorsPanel campaignId={c.id} />
           </TabsContent>
           <TabsContent value="alerts">
-            <AlertsPanel campaignId={c.id} role={user!.role} />
+            <AlertsPanel campaignId={c.id} role={user!.role} userId={user!.userId} />
           </TabsContent>
           <TabsContent value="rules">
             <RulesEditor campaignId={c.id} rules={c.rules} />

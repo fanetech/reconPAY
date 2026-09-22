@@ -41,7 +41,7 @@ export default async function CampaignAlertsPage({
         }
       />
       <div className="p-8">
-        <AlertsPanel campaignId={c.id} role={user.role} />
+        <AlertsPanel campaignId={c.id} role={user.role} userId={user.userId} />
       </div>
     </AppShell>
   );
