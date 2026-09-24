@@ -99,6 +99,37 @@ export function computeWindow(windowMinutes: number): DateWindow {
   return { from: from.toISOString(), to: to.toISOString() };
 }
 
+/**
+ * Calcule la fenêtre du prochain cycle en mode « rattrapage progressif » :
+ * contrairement à la fenêtre glissante (toujours ancrée sur "maintenant"),
+ * ce mode part d'une date de départ fixée une fois puis avance par blocs
+ * jusqu'à rattraper le présent — et continue d'avancer à chaque cycle
+ * suivant, sans jamais reculer.
+ *
+ * - `cursor` : borne basse du prochain bloc — la date de départ au tout
+ *   premier cycle, puis la borne haute utilisée au cycle précédent
+ *   (`DataSource.schedule.cursorFrom`, avancé par l'appelant après import).
+ * - `maxBlockMinutes` : taille max d'un bloc, pour ne pas demander en un
+ *   seul appel un rattrapage de plusieurs mois si le curseur a pris du
+ *   retard (source arrêtée longtemps, première mise en route...).
+ *
+ * Renvoie `null` quand le curseur a déjà rattrapé le présent (rien à faire
+ * ce cycle-ci) — distinct d'une fenêtre vide mais valide.
+ */
+export function computeCatchUpWindow(
+  cursor: Date,
+  maxBlockMinutes?: number,
+): DateWindow | null {
+  const now = new Date();
+  if (cursor.getTime() >= now.getTime()) return null;
+
+  const maxTo = maxBlockMinutes
+    ? new Date(cursor.getTime() + maxBlockMinutes * 60_000)
+    : now;
+  const to = maxTo.getTime() < now.getTime() ? maxTo : now;
+  return { from: cursor.toISOString(), to: to.toISOString() };
+}
+
 export async function fetchApi(
   config: ApiConfig,
   window?: DateWindow,

@@ -47,7 +47,10 @@ import { formatDate, formatFcfa } from '@/lib/format';
 interface ScheduleConfig {
   enabled?: boolean;
   intervalMinutes?: number;
-  windowMinutes?: number;
+  windowMinutes?: number; // mode glissant : taille de la fenêtre
+  catchUpFrom?: string; // mode rattrapage : date de départ (ISO), fixée une fois
+  catchUpBlockMinutes?: number; // mode rattrapage : taille max d'un bloc par cycle
+  cursorFrom?: string; // mode rattrapage : progression du curseur (géré par le backend)
   autoCommit?: boolean;
 }
 
@@ -596,6 +599,9 @@ function SourceCard({
   const [preview, setPreview] = useState<Entry[]>([]);
   const [committed, setCommitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Distinct d'une erreur : « rien à faire ce cycle-ci » en mode rattrapage,
+  // quand le curseur a déjà rejoint le présent.
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [mapping, setMapping] = useState<ColumnMapping>({});
   const [remapBusy, setRemapBusy] = useState(false);
   const [remapMsg, setRemapMsg] = useState<string | null>(null);
@@ -729,6 +735,7 @@ function SourceCard({
   async function importConnector() {
     setBusy(true);
     setError(null);
+    setInfoMsg(null);
     setResult(null);
     setPreview([]);
     setCommitted(false);
@@ -740,6 +747,16 @@ function SourceCard({
       );
       const data = await res.json();
       if (!res.ok) throw new Error(data.message ?? 'Échec');
+      // Mode rattrapage : le curseur a déjà rejoint le présent, rien à
+      // importer ce cycle-ci — distinct d'un import qui aurait échoué.
+      if (data.caughtUp) {
+        setInfoMsg(
+          'Rattrapage à jour : le curseur a déjà rejoint la date actuelle, rien de nouveau à importer.',
+        );
+        setResult(null);
+        await loadHistory();
+        return;
+      }
       setResult(data);
       setMapping(data.mapping ?? {});
       await loadPreview(data.batchId);
@@ -942,6 +959,9 @@ function SourceCard({
                 Importer
               </Button>
             </div>
+            {infoMsg && (
+              <p className="text-sm text-muted-foreground">{infoMsg}</p>
+            )}
 
             <div className="space-y-2 rounded-md border p-3">
               <div className="flex items-center gap-1.5 text-sm font-medium">
@@ -969,23 +989,113 @@ function SourceCard({
                         placeholder="ex. 15"
                       />
                     </Field>
-                    {source.kind === 'API' && (
-                      <Field label="Fenêtre de dates glissante (minutes)">
-                        <Input
-                          type="number"
-                          min={1}
-                          value={schedule.windowMinutes ?? ''}
-                          onChange={(e) =>
-                            setSchedule((s) => ({
-                              ...s,
-                              windowMinutes: Number(e.target.value) || undefined,
-                            }))
-                          }
-                          placeholder="ex. 1440 (24h)"
-                        />
-                      </Field>
-                    )}
                   </div>
+                  {source.kind === 'API' && (
+                    <div className="space-y-2 rounded-md border border-dashed p-3">
+                      <Field label="Fenêtrage des dates">
+                        <Select
+                          value={
+                            schedule.catchUpFrom ? 'catchup' : 'sliding'
+                          }
+                          onValueChange={(v) =>
+                            setSchedule((s) =>
+                              v === 'catchup'
+                                ? {
+                                    ...s,
+                                    windowMinutes: undefined,
+                                    catchUpFrom: s.catchUpFrom ?? new Date().toISOString().slice(0, 16),
+                                  }
+                                : {
+                                    ...s,
+                                    catchUpFrom: undefined,
+                                    cursorFrom: undefined,
+                                    catchUpBlockMinutes: undefined,
+                                  },
+                            )
+                          }
+                        >
+                          <SelectTrigger>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="sliding">
+                              Glissant (dernières N minutes)
+                            </SelectItem>
+                            <SelectItem value="catchup">
+                              Rattrapage progressif (depuis une date fixe)
+                            </SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </Field>
+
+                      {!schedule.catchUpFrom && (
+                        <Field label="Fenêtre de dates glissante (minutes)">
+                          <Input
+                            type="number"
+                            min={1}
+                            value={schedule.windowMinutes ?? ''}
+                            onChange={(e) =>
+                              setSchedule((s) => ({
+                                ...s,
+                                windowMinutes: Number(e.target.value) || undefined,
+                              }))
+                            }
+                            placeholder="ex. 1440 (24h)"
+                          />
+                        </Field>
+                      )}
+
+                      {schedule.catchUpFrom && (
+                        <>
+                          <p className="text-xs text-muted-foreground">
+                            Chaque cycle importe depuis le point atteint
+                            jusqu&apos;à la date actuelle, puis continue
+                            d&apos;avancer à mesure que le temps passe. Le
+                            curseur ne recule jamais.
+                          </p>
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            <Field label="Date de départ (fixée une fois)">
+                              <Input
+                                type="datetime-local"
+                                value={schedule.catchUpFrom.slice(0, 16)}
+                                onChange={(e) =>
+                                  setSchedule((s) => ({
+                                    ...s,
+                                    catchUpFrom: e.target.value,
+                                    // Repartir de la nouvelle date de départ
+                                    // tant qu'aucun cycle n'a encore avancé
+                                    // le curseur au-delà.
+                                    cursorFrom: s.cursorFrom ?? undefined,
+                                  }))
+                                }
+                              />
+                            </Field>
+                            <Field label="Taille max d'un bloc par cycle (minutes, optionnel)">
+                              <Input
+                                type="number"
+                                min={1}
+                                value={schedule.catchUpBlockMinutes ?? ''}
+                                onChange={(e) =>
+                                  setSchedule((s) => ({
+                                    ...s,
+                                    catchUpBlockMinutes: Number(e.target.value) || undefined,
+                                  }))
+                                }
+                                placeholder="ex. 1440 (borne le rattrapage à 24h/cycle)"
+                              />
+                            </Field>
+                          </div>
+                          <p className="text-xs text-muted-foreground">
+                            Progression actuelle :{' '}
+                            {schedule.cursorFrom
+                              ? formatDate(schedule.cursorFrom)
+                              : 'pas encore démarré'}
+                            .
+                          </p>
+                        </>
+                      )}
+                    </div>
+                  )}
                   <Toggle
                     checked={schedule.autoCommit ?? false}
                     onChange={(v) => setSchedule((s) => ({ ...s, autoCommit: v }))}

@@ -23,6 +23,7 @@ import {
 } from './import/normalize';
 import {
   ApiConfig,
+  computeCatchUpWindow,
   computeWindow,
   fetchApi,
   fetchSql,
@@ -31,14 +32,25 @@ import {
 import { MatchingRules } from './rules/default-rules';
 
 /**
- * Planification de l'auto-import d'une source SQL/API. `windowMinutes` cadre
- * la fenêtre de dates glissante injectée dans l'appel API (from/to) — sans
- * elle, l'appel se fait sans filtre de date (un seul appel, tout le jeu).
+ * Planification de l'auto-import d'une source SQL/API.
+ *
+ * Deux modes de fenêtrage pour une source API, exclusifs l'un de l'autre :
+ * - **Glissant** (`windowMinutes`) : à chaque cycle, [maintenant -
+ *   windowMinutes ; maintenant]. Ancré sur le présent, ne couvre que les
+ *   données récentes.
+ * - **Rattrapage progressif** (`catchUpFrom`) : une date de départ fixée une
+ *   fois, un curseur (`cursorFrom`) qui avance à chaque cycle réussi jusqu'à
+ *   rattraper le présent, puis continue d'avancer indéfiniment à mesure que
+ *   le temps passe. Utile pour importer tout un historique sans le demander
+ *   en un seul appel, puis basculer en veille temps réel une fois rattrapé.
  */
 export interface ScheduleConfig {
   enabled?: boolean;
   intervalMinutes?: number; // fréquence de rappel automatique
-  windowMinutes?: number; // taille de la fenêtre de dates glissante (API)
+  windowMinutes?: number; // mode glissant : taille de la fenêtre (API)
+  catchUpFrom?: string; // mode rattrapage : date de départ (ISO), fixée une fois
+  catchUpBlockMinutes?: number; // mode rattrapage : taille max d'un bloc par cycle
+  cursorFrom?: string; // mode rattrapage : progression du curseur (géré par le backend)
   autoCommit?: boolean; // valider automatiquement si 0 erreur
 }
 
@@ -287,8 +299,22 @@ export class ImportService {
    * (config de la source) puis staging vers le canevas. Pour l'API, si la
    * source a une planification avec fenêtre de dates, elle est calculée et
    * injectée dans l'appel (un seul appel HTTP, pas de pagination).
+   *
+   * En mode rattrapage progressif (`catchUpFrom` défini), quand le curseur a
+   * déjà rejoint le présent, il n'y a rien à importer ce cycle-ci —
+   * `caughtUp: true` le signale à l'appelant plutôt que de renvoyer un
+   * import vide (qui aurait l'air d'un échec).
    */
-  async importFromConnector(campaignId: string, sourceId: string) {
+  async importFromConnector(
+    campaignId: string,
+    sourceId: string,
+  ): Promise<
+    | (Awaited<ReturnType<ImportService['stage']>> & {
+        windowUsed?: { from: string; to: string };
+        caughtUp?: false;
+      })
+    | { caughtUp: true; windowUsed?: undefined }
+  > {
     const campaign = await this.getCampaign(campaignId);
     const source = await this.prisma.dataSource.findFirst({
       where: { id: sourceId, campaignId },
@@ -297,20 +323,45 @@ export class ImportService {
 
     const config = (source.config ?? {}) as Record<string, unknown>;
     let result: { headers: string[]; rows: RawRow[] };
+    let windowUsed: { from: string; to: string } | undefined;
+
     if (source.kind === SourceKind.SQL) {
       result = await fetchSql(config as unknown as SqlConfig);
     } else if (source.kind === SourceKind.API) {
       const schedule = (source.schedule ?? {}) as ScheduleConfig;
-      const window = schedule.windowMinutes
-        ? computeWindow(schedule.windowMinutes)
-        : undefined;
+      const window = this.resolveApiWindow(schedule);
+      if (window === 'caught-up') {
+        return { caughtUp: true };
+      }
+      windowUsed = window;
       result = await fetchApi(config as unknown as ApiConfig, window);
     } else {
       throw new BadRequestException(
         'Cette source nécessite un upload de fichier (utilisez /upload).',
       );
     }
-    return this.stage(campaign, source, result.headers, result.rows);
+    const staged = await this.stage(campaign, source, result.headers, result.rows);
+    return { ...staged, windowUsed, caughtUp: false };
+  }
+
+  /**
+   * Détermine la fenêtre de dates à injecter dans l'appel API, selon le mode
+   * configuré. `catchUpFrom` (rattrapage progressif) prime sur `windowMinutes`
+   * (glissant) si les deux sont renseignés — un choix de configuration
+   * incohérent, mais on ne bloque pas l'import pour autant.
+   */
+  private resolveApiWindow(
+    schedule: ScheduleConfig,
+  ): { from: string; to: string } | 'caught-up' | undefined {
+    if (schedule.catchUpFrom) {
+      const cursor = new Date(schedule.cursorFrom ?? schedule.catchUpFrom);
+      const window = computeCatchUpWindow(cursor, schedule.catchUpBlockMinutes);
+      return window ?? 'caught-up';
+    }
+    if (schedule.windowMinutes) {
+      return computeWindow(schedule.windowMinutes);
+    }
+    return undefined;
   }
 
   /** Planification de l'auto-import d'une source SQL/API (ADMIN/ANALYST/SUPERVISOR). */
@@ -368,10 +419,25 @@ export class ImportService {
           source.campaignId,
           source.id,
         );
+
+        // Rattrapage déjà à jour : rien importé, mais ce n'est pas un échec
+        // — le prochain cycle réévaluera si du temps a passé entre-temps.
+        if (result.caughtUp) continue;
+
         processed++;
+        const data: Prisma.DataSourceUpdateInput = { lastSyncAt: new Date() };
+        // Le curseur n'avance que si l'import a réussi : en cas d'échec au
+        // cycle suivant, on repartira du même point plutôt que de sauter la
+        // période qui vient d'échouer.
+        if (result.windowUsed && schedule.catchUpFrom) {
+          data.schedule = {
+            ...schedule,
+            cursorFrom: result.windowUsed.to,
+          } as unknown as Prisma.InputJsonValue;
+        }
         await this.prisma.dataSource.update({
           where: { id: source.id },
-          data: { lastSyncAt: new Date() },
+          data,
         });
         if (schedule.autoCommit && result.errorCount === 0 && result.staged > 0) {
           await this.commit(source.campaignId, result.batchId);
