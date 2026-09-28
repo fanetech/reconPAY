@@ -74,7 +74,7 @@ export function DiscrepancyWorkflow({
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const PAGE_SIZE = 50;
+  const PAGE_SIZE = 30;
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
 

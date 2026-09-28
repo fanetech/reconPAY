@@ -63,7 +63,7 @@ export function MatchManager({ campaignId }: { campaignId: string }) {
   const [discrepancies, setDiscrepancies] = useState<Discrepancy[]>([]);
   const [discrepanciesTotal, setDiscrepanciesTotal] = useState(0);
   const [discrepanciesLoading, setDiscrepanciesLoading] = useState(false);
-  const DISCREPANCIES_PAGE_SIZE = 50;
+  const DISCREPANCIES_PAGE_SIZE = 30;
   const [discrepanciesPage, setDiscrepanciesPage] = useState(1);
   const [categories, setCategories] = useState<string[]>([]);
   const [lastRun, setLastRun] = useState<Run | null>(null);

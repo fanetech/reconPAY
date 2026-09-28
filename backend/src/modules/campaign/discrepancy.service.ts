@@ -55,7 +55,7 @@ export class DiscrepancyService {
     campaignId: string,
     status?: DiscrepancyStatus,
     page = 1,
-    pageSize = 50,
+    pageSize = 30,
   ) {
     const where = { campaignId, ...(status ? { status } : {}) };
     const take = Math.min(Math.max(pageSize, 1), 200);

@@ -232,7 +232,7 @@ export class MatchService {
    * accumule des écarts. Les exports CSV/Excel (`discrepancyTable`) restent
    * séparés et non paginés : un export doit couvrir tous les écarts.
    */
-  async listDiscrepancies(campaignId: string, page = 1, pageSize = 50) {
+  async listDiscrepancies(campaignId: string, page = 1, pageSize = 30) {
     const where = { campaignId };
     const take = Math.min(Math.max(pageSize, 1), 200);
     const skip = (Math.max(page, 1) - 1) * take;
