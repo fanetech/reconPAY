@@ -69,7 +69,13 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 15s
+      # Postgres est externe (host.docker.internal, hors compose) : sa
+      # disponibilité au démarrage varie selon l'état de l'hôte. Une marge
+      # courte (15s) déclarait parfois le conteneur unhealthy en pleine
+      # migration/connexion, forçant l'arrêt du frontend qui en dépend
+      # (condition: service_healthy) alors que le backend finissait par
+      # démarrer correctement quelques secondes plus tard.
+      start_period: 60s
     networks:
       - internal
 
