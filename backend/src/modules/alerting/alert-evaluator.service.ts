@@ -130,6 +130,21 @@ export class AlertEvaluatorService {
     });
     if (!campaign) throw new NotFoundException('Campagne introuvable.');
 
+    // Une campagne sans données chargées des deux côtés n'a par construction
+    // pas encore pu être rapprochée : autoMatchRate vaut 0 faute de
+    // dénominateur, ce qui déclencherait une alerte CRITICAL trompeuse
+    // (« le rapprochement échoue » alors qu'il n'a simplement pas commencé).
+    // On n'évalue donc aucune règle tant que gauche ET droite n'ont pas
+    // chacune au moins une ligne au-delà du staging (validée dans le
+    // registre actif). Les alertes OPEN déjà créées à tort (avant ce
+    // correctif, ou après un retrait de source) sont purgées comme un
+    // recalcul normal le ferait — seules les alertes qualifiées survivent.
+    const hasData = await this.hasDataBothSides(campaignId);
+    if (!hasData) {
+      await this.prisma.alert.deleteMany({ where: { campaignId, status: 'OPEN' } });
+      return { created: 0 };
+    }
+
     const [rules, ind] = await Promise.all([
       this.loadRules(campaign.organizationId),
       this.indicators.refresh(campaignId),
@@ -229,6 +244,26 @@ export class AlertEvaluatorService {
 
     this.logger.log(`Évaluation campagne ${campaignId}: ${created} alerte(s).`);
     return { created };
+  }
+
+  /**
+   * Vrai si la campagne a au moins une ligne validée (statut au-delà du
+   * staging) de chaque côté, gauche ET droite. Une source uploadée mais pas
+   * encore « Valider le chargement » reste en STAGED — elle ne compte pas :
+   * tant qu'un côté est vide, aucun rapprochement n'a pu être tenté et les
+   * indicateurs qui en dépendent (autoMatchRate, taux d'échec par canal…)
+   * n'ont pas de sens à évaluer.
+   */
+  private async hasDataBothSides(campaignId: string): Promise<boolean> {
+    const [left, right] = await Promise.all([
+      this.prisma.ledgerEntry.count({
+        where: { campaignId, side: 'LEFT', status: { not: 'STAGED' } },
+      }),
+      this.prisma.ledgerEntry.count({
+        where: { campaignId, side: 'RIGHT', status: { not: 'STAGED' } },
+      }),
+    ]);
+    return left > 0 && right > 0;
   }
 
   /** Applique une règle aux indicateurs → candidats (0, 1 ou N par catégorie/source). */

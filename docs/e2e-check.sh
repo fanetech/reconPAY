@@ -108,6 +108,29 @@ echo "════════ 5. SUGGESTIONS PAR SIMILARITÉ ══════
 sg=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/match/suggestions" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("list" if isinstance(d,list) else "err")')
 [ "$sg" = "list" ] && ok "Endpoint suggestions (liste scorée, déterministe)" || ko "Suggestions ($sg)"
 
+echo "════════ 5b. GARDE-FOU: PAS D'ALERTE SANS DONNÉES DES 2 CÔTÉS ════════"
+# Reproduit le cas signalé : source gauche chargée, droite pas encore
+# validée (STAGED) -> autoMatchRate vaudrait 0 faute de dénominateur et
+# déclencherait une alerte CRITICAL trompeuse (rapprochement jamais tenté,
+# pas rapprochement en échec).
+CID3=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns" -H "Content-Type: application/json" -d '{"name":"E2E garde-fou alertes","type":"TRANSACTION_SETTLEMENT"}' | jq_get id)
+SL3=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID3/sources" -H "Content-Type: application/json" -d '{"label":"Transactions","kind":"CSV","side":"LEFT"}' | jq_get id)
+SR3=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID3/sources" -H "Content-Type: application/json" -d '{"label":"Reglements","kind":"CSV","side":"RIGHT"}' | jq_get id)
+UL3=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID3/sources/$SL3/upload" -F "file=@$PROJ/exemples-import/transactions_banque.csv")
+BL3=$(echo "$UL3" | jq_get batchId)
+curl -s -o /dev/null -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID3/batches/$BL3/commit"
+# La droite reste volontairement en STAGED (uploadée, jamais validée).
+UR3=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID3/sources/$SR3/upload" -F "file=@$PROJ/exemples-import/reglements_banque.csv")
+BR3=$(echo "$UR3" | jq_get batchId)
+guard1=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID3/alerts/run" | jq_get created)
+[ "$guard1" = "0" ] && ok "Aucune alerte tant que la droite n'est pas chargée (created=0)" || ko "Garde-fou côté manquant (created=$guard1)"
+# Une fois la droite validée (LOADED des 2 côtés, sans rapprochement lancé),
+# l'évaluation reprend normalement. On committe CE lot précis (pas de
+# ré-upload : l'idempotence sur externalRef le rendrait vide, staged=0).
+curl -s -o /dev/null -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID3/batches/$BR3/commit"
+guard2=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID3/alerts/run" | jq_get created)
+awk "BEGIN{exit !($guard2>=1)}" 2>/dev/null && ok "Évaluation reprend une fois les 2 côtés chargés (created=$guard2)" || ko "Reprise après chargement complet (created=$guard2)"
+
 echo "════════ 6. INDICATEURS + ALERTES PAR SEUILS (RG-10/11/12) ════════"
 IND=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/indicators/refresh")
 rate=$(echo "$IND" | jq_get autoMatchRate)
