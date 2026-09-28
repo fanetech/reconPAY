@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, RefreshCw, ShieldAlert } from 'lucide-react';
+import { Loader2, RefreshCw, Search, ShieldAlert, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PaginationBar } from '@/components/pagination-bar';
@@ -109,6 +109,11 @@ export function DiscrepancyWorkflow({
     null,
   );
 
+  // Recherche d'une transaction précise parmi les écarts (référence, des
+  // deux côtés) : « cette transaction est-elle en attente de traitement ? ».
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -117,6 +122,7 @@ export function DiscrepancyWorkflow({
         pageSize: String(PAGE_SIZE),
       });
       if (status !== ALL) params.set('status', status);
+      if (search) params.set('ref', search);
       const res = await fetch(
         `/api/backend/campaigns/${campaignId}/discrepancies?${params}`,
         { cache: 'no-store' },
@@ -129,18 +135,27 @@ export function DiscrepancyWorkflow({
     } finally {
       setLoading(false);
     }
-  }, [campaignId, status, page]);
+  }, [campaignId, status, page, search]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   // Changer de filtre revient à la première page : la page 3 du filtre
-  // précédent n'a pas de sens pour un nouveau filtre.
+  // précédent n'a plus de sens pour un nouveau filtre.
   useEffect(() => {
     setPage(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status]);
+
+  // Débounce de la recherche : on évite une requête à chaque frappe.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setSearch(searchInput.trim());
+      setPage(1);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [searchInput]);
 
   async function act(
     id: string,
@@ -206,6 +221,28 @@ export function DiscrepancyWorkflow({
             ))}
           </TabsList>
         </Tabs>
+        {/* Recherche d'une transaction précise parmi les écarts : « cette
+            référence est-elle en attente de traitement ? ». Cherche des deux
+            côtés (gauche/droite), indépendamment du filtre de statut. */}
+        <div className="relative w-full max-w-sm">
+          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+          <Input
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Rechercher une référence de transaction…"
+            className="pl-8 pr-8"
+          />
+          {searchInput && (
+            <button
+              type="button"
+              onClick={() => setSearchInput('')}
+              className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+              aria-label="Effacer la recherche"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
       </CardHeader>
 
       <CardContent className="space-y-3">
@@ -453,7 +490,9 @@ export function DiscrepancyWorkflow({
                     colSpan={8}
                     className="py-8 text-center text-sm text-muted-foreground"
                   >
-                    Aucun écart pour ce filtre.
+                    {search
+                      ? `Aucun écart ne correspond à « ${search} ».`
+                      : 'Aucun écart pour ce filtre.'}
                   </TableCell>
                 </TableRow>
               )}

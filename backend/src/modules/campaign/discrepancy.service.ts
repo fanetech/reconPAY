@@ -50,14 +50,41 @@ export class DiscrepancyService {
    * (page 1-indexée). Un `take: 500` fixe chargeait toute la page d'un coup
    * à chaque filtre — lent dès que la campagne accumule des écarts, et sans
    * moyen de voir au-delà de la 500e ligne.
+   *
+   * `ref` cherche une transaction précise parmi les écarts : « cette
+   * référence, est-elle en attente de traitement ? ». `CampaignDiscrepancy`
+   * ne porte pas de relation Prisma vers `LedgerEntry` (juste des id bruts
+   * `leftEntryId`/`rightEntryId`), donc pas de filtre imbriqué possible —
+   * on résout d'abord les id des lignes dont la référence correspond, puis
+   * on filtre les écarts sur ces id des deux côtés.
    */
   async list(
     campaignId: string,
     status?: DiscrepancyStatus,
     page = 1,
     pageSize = 30,
+    ref?: string,
   ) {
-    const where = { campaignId, ...(status ? { status } : {}) };
+    const where: Prisma.CampaignDiscrepancyWhereInput = {
+      campaignId,
+      ...(status ? { status } : {}),
+    };
+
+    const trimmedRef = ref?.trim();
+    if (trimmedRef) {
+      const entries = await this.prisma.ledgerEntry.findMany({
+        where: { campaignId, externalRef: { contains: trimmedRef, mode: 'insensitive' } },
+        select: { id: true },
+      });
+      const ids = entries.map((e) => e.id);
+      // Aucune ligne ne correspond : aucun écart ne peut correspondre non
+      // plus — un OR vide renverrait tout, à éviter explicitement.
+      if (ids.length === 0) {
+        return { items: [], total: 0, page: Math.max(page, 1), pageSize };
+      }
+      where.OR = [{ leftEntryId: { in: ids } }, { rightEntryId: { in: ids } }];
+    }
+
     const take = Math.min(Math.max(pageSize, 1), 200);
     const skip = (Math.max(page, 1) - 1) * take;
 

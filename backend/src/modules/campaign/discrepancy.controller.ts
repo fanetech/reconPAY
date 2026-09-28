@@ -40,12 +40,14 @@ export class DiscrepancyController {
     @Query('status') status?: DiscrepancyStatus,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
+    @Query('ref') ref?: string,
   ) {
     return this.service.list(
       campaignId,
       status,
       page ? Number(page) : undefined,
       pageSize ? Number(pageSize) : undefined,
+      ref,
     );
   }
 

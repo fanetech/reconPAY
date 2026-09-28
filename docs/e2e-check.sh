@@ -104,6 +104,25 @@ curl -s -o /dev/null -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/match
 after=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/discrepancies?status=RESOLVED" | python3 -c 'import sys,json;print(json.load(sys.stdin)["total"])')
 [ "$before" = "$after" ] && [ "$after" != "0" ] && ok "Écarts traités préservés au recalcul ($after résolu(s))" || ko "Survie au recalcul ($before → $after)"
 
+# Recherche d'une transaction précise parmi les écarts (ref=), des deux
+# côtés, indépendamment du filtre de statut.
+searchable=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/discrepancies" | python3 -c '
+import sys, json
+items = json.load(sys.stdin)["items"]
+for it in items:
+    ref = (it.get("left") or {}).get("externalRef") or (it.get("right") or {}).get("externalRef")
+    if ref:
+        print(ref)
+        break')
+if [ -n "$searchable" ]; then
+  found=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/discrepancies?ref=$searchable" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["total"])')
+  awk "BEGIN{exit !($found>=1)}" 2>/dev/null && ok "Recherche par référence trouve l'écart ($searchable)" || ko "Recherche par référence ($found résultat(s))"
+  none=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/discrepancies?ref=REF-INEXISTANTE-ZZZ" | python3 -c 'import sys,json;print(json.load(sys.stdin)["total"])')
+  [ "$none" = "0" ] && ok "Recherche par référence: aucune fausse correspondance" || ko "Recherche référence inexistante ($none)"
+else
+  ko "Recherche par référence: aucun écart avec référence exploitable"
+fi
+
 echo "════════ 5. SUGGESTIONS PAR SIMILARITÉ ════════"
 sg=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/match/suggestions" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("list" if isinstance(d,list) else "err")')
 [ "$sg" = "list" ] && ok "Endpoint suggestions (liste scorée, déterministe)" || ko "Suggestions ($sg)"
