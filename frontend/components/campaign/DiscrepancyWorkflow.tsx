@@ -276,8 +276,11 @@ export function DiscrepancyWorkflow({
                     <TableCell className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">
                       {formatDate(d.updatedAt)}
                     </TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap items-center justify-end gap-2">
+                    <TableCell className="align-top">
+                      <div className="flex w-48 flex-col items-stretch gap-1.5">
+                        {/* Action principale : pleine largeur, une seule à la
+                            fois selon l'étape (prise en charge → proposer,
+                            ou validation d'un ajustement en attente). */}
                         {canTreat && d.status === 'OPEN' && (
                           <Button
                             size="sm"
@@ -299,33 +302,6 @@ export function DiscrepancyWorkflow({
                             Proposer un ajustement
                           </Button>
                         )}
-                        {canTreat && instructing && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={busy}
-                            onClick={() =>
-                              act(d.id, 'discard', {
-                                comment: 'Écart non fondé après vérification.',
-                              })
-                            }
-                          >
-                            Écarter
-                          </Button>
-                        )}
-                        {canTreat &&
-                          d.status !== 'RESOLVED' &&
-                          d.status !== 'ESCALATED' && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              disabled={busy}
-                              onClick={() => act(d.id, 'escalate', {})}
-                            >
-                              Escalader
-                            </Button>
-                          )}
-
                         {awaitingValidation && isSupervisor && !isOwnProposal && (
                           <>
                             <Button
@@ -360,6 +336,40 @@ export function DiscrepancyWorkflow({
                             En attente de validation par un superviseur.
                           </span>
                         )}
+
+                        {/* Actions secondaires : discrètes, alignées sur une
+                            ligne, séparées de l'action principale par la
+                            bordure plutôt que par du texte en gras. */}
+                        {canTreat &&
+                          (instructing ||
+                            (d.status !== 'RESOLVED' && d.status !== 'ESCALATED')) && (
+                            <div className="flex items-center gap-3 border-t pt-1.5 text-xs">
+                              {instructing && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    act(d.id, 'discard', {
+                                      comment: 'Écart non fondé après vérification.',
+                                    })
+                                  }
+                                  className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline disabled:pointer-events-none disabled:opacity-50"
+                                >
+                                  Écarter
+                                </button>
+                              )}
+                              {d.status !== 'RESOLVED' && d.status !== 'ESCALATED' && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => act(d.id, 'escalate', {})}
+                                  className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline disabled:pointer-events-none disabled:opacity-50"
+                                >
+                                  Escalader
+                                </button>
+                              )}
+                            </div>
+                          )}
                       </div>
 
                       {form?.id === d.id && (
