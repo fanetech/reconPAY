@@ -22,6 +22,12 @@ import {
 import { formatFcfa, formatDate } from '@/lib/format';
 import type { Role } from '@/lib/auth';
 
+interface EntryRef {
+  externalRef: string;
+  amount: string;
+  valueDate: string;
+  counterparty: string | null;
+}
 interface Discrepancy {
   id: string;
   type: string;
@@ -32,9 +38,30 @@ interface Discrepancy {
   validatedBy: string | null;
   comment: string | null;
   updatedAt: string;
+  left: EntryRef | null;
+  right: EntryRef | null;
 }
 
 const ALL = '__all__';
+
+/**
+ * Types d'écart sans contrepartie identifiée : il n'y a rien à chiffrer
+ * (aucune des deux transactions ne porte de montant à ajuster l'une contre
+ * l'autre), le champ montant du formulaire de proposition n'a donc pas de
+ * sens et serait trompeur à laisser visible.
+ */
+const NO_AMOUNT_TYPES = new Set(['MISSING_INTERNAL', 'MISSING_PARTNER', 'DUPLICATE']);
+
+/** Aide contextuelle par type, pour guider une justification exploitable. */
+const JUSTIFICATION_PLACEHOLDER: Record<string, string> = {
+  TIMING: 'Précisez le nombre de jours de dépassement et le motif du retard.',
+  FEES: 'Précisez le barème de frais appliqué qui explique l’écart.',
+  MISSING_INTERNAL: 'Précisez où se trouve la transaction interne correspondante, si retrouvée.',
+  MISSING_PARTNER: 'Précisez si le partenaire a confirmé ou non cette opération.',
+  DUPLICATE: 'Précisez quelle ligne est la doublure et pourquoi.',
+  FORMAT: 'Précisez le champ ou le format en cause.',
+  OTHER: 'Justification (obligatoire)',
+};
 
 const STATUS_FILTERS: Array<{ value: string; label: string }> = [
   { value: ALL, label: 'Tous les écarts' },
@@ -189,6 +216,8 @@ export function DiscrepancyWorkflow({
             <TableHeader>
               <TableRow>
                 <TableHead>Type</TableHead>
+                <TableHead>Transaction (gauche)</TableHead>
+                <TableHead>Contrepartie (droite)</TableHead>
                 <TableHead>Statut</TableHead>
                 <TableHead className="text-right">Montant d&apos;écart</TableHead>
                 <TableHead>Justification</TableHead>
@@ -210,6 +239,30 @@ export function DiscrepancyWorkflow({
                   <TableRow key={d.id}>
                     <TableCell>
                       <DiscrepancyTypeBadge type={d.type} />
+                    </TableCell>
+                    <TableCell>
+                      {d.left ? (
+                        <div className="leading-tight">
+                          <div className="font-mono text-xs">{d.left.externalRef}</div>
+                          <div className="text-xs tabular-nums text-muted-foreground">
+                            {formatFcfa(d.left.amount)} · {formatDate(d.left.valueDate)}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {d.right ? (
+                        <div className="leading-tight">
+                          <div className="font-mono text-xs">{d.right.externalRef}</div>
+                          <div className="text-xs tabular-nums text-muted-foreground">
+                            {formatFcfa(d.right.amount)} · {formatDate(d.right.valueDate)}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
                     </TableCell>
                     <TableCell>
                       <DiscrepancyStatusBadge status={d.status} />
@@ -311,15 +364,20 @@ export function DiscrepancyWorkflow({
 
                       {form?.id === d.id && (
                         <div className="mt-3 space-y-2 rounded-md border bg-muted/30 p-3 text-left">
+                          {/* Un MISSING_INTERNAL/MISSING_PARTNER/DUPLICATE n'a
+                              pas de contrepartie à chiffrer l'une contre
+                              l'autre : le champ montant n'a pas de sens. */}
+                          {!NO_AMOUNT_TYPES.has(d.type) && (
+                            <Input
+                              placeholder="Montant de l'ajustement (FCFA, optionnel)"
+                              value={form.amount}
+                              onChange={(e) =>
+                                setForm({ ...form, amount: e.target.value })
+                              }
+                            />
+                          )}
                           <Input
-                            placeholder="Montant de l'ajustement (FCFA, optionnel)"
-                            value={form.amount}
-                            onChange={(e) =>
-                              setForm({ ...form, amount: e.target.value })
-                            }
-                          />
-                          <Input
-                            placeholder="Justification (obligatoire)"
+                            placeholder={JUSTIFICATION_PLACEHOLDER[d.type] ?? 'Justification (obligatoire)'}
                             value={form.comment}
                             onChange={(e) =>
                               setForm({ ...form, comment: e.target.value })
@@ -357,7 +415,7 @@ export function DiscrepancyWorkflow({
               {!loading && items.length === 0 && (
                 <TableRow>
                   <TableCell
-                    colSpan={6}
+                    colSpan={8}
                     className="py-8 text-center text-sm text-muted-foreground"
                   >
                     Aucun écart pour ce filtre.

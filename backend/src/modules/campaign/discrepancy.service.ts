@@ -61,7 +61,7 @@ export class DiscrepancyService {
     const take = Math.min(Math.max(pageSize, 1), 200);
     const skip = (Math.max(page, 1) - 1) * take;
 
-    const [items, total] = await Promise.all([
+    const [discrepancies, total] = await Promise.all([
       this.prisma.campaignDiscrepancy.findMany({
         where,
         orderBy: { updatedAt: 'desc' },
@@ -71,7 +71,46 @@ export class DiscrepancyService {
       this.prisma.campaignDiscrepancy.count({ where }),
     ]);
 
-    return { items, total, page: Math.max(page, 1), pageSize: take };
+    return {
+      items: await this.enrichDiscrepancies(discrepancies),
+      total,
+      page: Math.max(page, 1),
+      pageSize: take,
+    };
+  }
+
+  /**
+   * Charge en une fois les entrées gauche/droite référencées par des
+   * écarts — même motif que `MatchService.enrichDiscrepancies` (Écarts
+   * détectés) : sans la référence de la transaction, l'analyste ne peut pas
+   * savoir laquelle il traite.
+   */
+  private async enrichDiscrepancies<
+    T extends { leftEntryId: string | null; rightEntryId: string | null },
+  >(discrepancies: T[]) {
+    const ids = discrepancies
+      .flatMap((d) => [d.leftEntryId, d.rightEntryId])
+      .filter((x): x is string => Boolean(x));
+    const entries = ids.length
+      ? await this.prisma.ledgerEntry.findMany({
+          where: { id: { in: ids } },
+          select: {
+            id: true,
+            externalRef: true,
+            amount: true,
+            valueDate: true,
+            category: true,
+            counterparty: true,
+          },
+        })
+      : [];
+    const byId = new Map(entries.map((e) => [e.id, e]));
+
+    return discrepancies.map((d) => ({
+      ...d,
+      left: d.leftEntryId ? (byId.get(d.leftEntryId) ?? null) : null,
+      right: d.rightEntryId ? (byId.get(d.rightEntryId) ?? null) : null,
+    }));
   }
 
   /** Compteurs par statut, pour les filtres et les badges de l'écran. */
