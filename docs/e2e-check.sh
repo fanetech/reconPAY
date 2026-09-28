@@ -66,7 +66,7 @@ RUN=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/match/run" -
 mr=$(echo "$RUN" | jq_get matchedCount); dr=$(echo "$RUN" | jq_get discrepancyCount)
 [ "$mr" = "6" ] && ok "Run global: 6 appariés" || ko "Run global matched ($mr)"
 [ "$dr" = "3" ] && ok "Run global: 3 écarts" || ko "Run global écarts ($dr)"
-types=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/match/discrepancies" | python3 -c 'import sys,json;print(",".join(sorted(set(x["type"] for x in json.load(sys.stdin)))))')
+types=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/match/discrepancies" | python3 -c 'import sys,json;print(",".join(sorted(set(x["type"] for x in json.load(sys.stdin)["items"]))))')
 [ "$types" = "MISSING_INTERNAL,MISSING_PARTNER,TIMING" ] && ok "Écarts typés corrects (TIMING, MISSING_*)" || ko "Types écarts ($types)"
 # Re-run idempotent
 RUN2=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/match/run" -H "Content-Type: application/json" -d '{"mode":"GLOBAL"}')
@@ -74,7 +74,7 @@ mr2=$(echo "$RUN2" | jq_get matchedCount)
 [ "$mr2" = "6" ] && ok "Re-run idempotent (6 appariés, pas 0)" || ko "Re-run ($mr2)"
 
 echo "════════ 4b. WORKFLOW DES ÉCARTS (RG-06/RG-07) ════════"
-DID=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/discrepancies" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d[0]["id"] if d else "")')
+DID=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/discrepancies" | python3 -c 'import sys,json;d=json.load(sys.stdin)["items"];print(d[0]["id"] if d else "")')
 tk=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/discrepancies/$DID/take")
 [ "$tk" = "201" -o "$tk" = "200" ] && ok "Prise en charge d'un écart par l'analyste" || ko "Prise en charge ($tk)"
 pr=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/discrepancies/$DID/propose" -H "Content-Type: application/json" \
@@ -89,7 +89,7 @@ dv=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/adm.txt -X POST "$F/api/back
 sv=$(curl -s -b /tmp/sup.txt -X POST "$F/api/backend/campaigns/$CID/discrepancies/$DID/validate" | jq_get status)
 [ "$sv" = "RESOLVED" ] && ok "RG-06: le superviseur valide l'ajustement → résolu" || ko "Validation superviseur ($sv)"
 # RG-07 : un superviseur qui propose ne valide pas sa propre proposition.
-DID2=$(curl -s -b /tmp/sup.txt "$F/api/backend/campaigns/$CID/discrepancies?status=OPEN" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d[0]["id"] if d else "")')
+DID2=$(curl -s -b /tmp/sup.txt "$F/api/backend/campaigns/$CID/discrepancies?status=OPEN" | python3 -c 'import sys,json;d=json.load(sys.stdin)["items"];print(d[0]["id"] if d else "")')
 if [ -n "$DID2" ]; then
   curl -s -o /dev/null -b /tmp/sup.txt -X POST "$F/api/backend/campaigns/$CID/discrepancies/$DID2/propose" -H "Content-Type: application/json" \
     -d '{"comment":"Ajustement propose par le superviseur lui-meme."}'
@@ -99,9 +99,9 @@ else
   ko "RG-07: aucun écart ouvert disponible"
 fi
 # Le travail humain doit survivre a un recalcul.
-before=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/discrepancies?status=RESOLVED" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)))')
+before=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/discrepancies?status=RESOLVED" | python3 -c 'import sys,json;print(json.load(sys.stdin)["total"])')
 curl -s -o /dev/null -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/match/run" -H "Content-Type: application/json" -d '{"mode":"GLOBAL"}'
-after=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/discrepancies?status=RESOLVED" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)))')
+after=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/discrepancies?status=RESOLVED" | python3 -c 'import sys,json;print(json.load(sys.stdin)["total"])')
 [ "$before" = "$after" ] && [ "$after" != "0" ] && ok "Écarts traités préservés au recalcul ($after résolu(s))" || ko "Survie au recalcul ($before → $after)"
 
 echo "════════ 5. SUGGESTIONS PAR SIMILARITÉ ════════"

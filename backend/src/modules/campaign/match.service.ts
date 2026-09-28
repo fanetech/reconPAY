@@ -226,16 +226,48 @@ export class MatchService {
 
   /**
    * Écarts enrichis des détails des lignes concernées (côté gauche/droite) :
-   * référence, montant, date, catégorie, contrepartie.
+   * référence, montant, date, catégorie, contrepartie. Paginé (page
+   * 1-indexée) — un `take: 500` fixe chargeait toute la page d'un coup avec
+   * la jointure sur les entrées gauche/droite, lent dès que la campagne
+   * accumule des écarts. Les exports CSV/Excel (`discrepancyTable`) restent
+   * séparés et non paginés : un export doit couvrir tous les écarts.
    */
-  async listDiscrepancies(campaignId: string) {
+  async listDiscrepancies(campaignId: string, page = 1, pageSize = 50) {
+    const where = { campaignId };
+    const take = Math.min(Math.max(pageSize, 1), 200);
+    const skip = (Math.max(page, 1) - 1) * take;
+
+    const [discrepancies, total] = await Promise.all([
+      this.prisma.campaignDiscrepancy.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take,
+      }),
+      this.prisma.campaignDiscrepancy.count({ where }),
+    ]);
+
+    return {
+      items: await this.enrichDiscrepancies(discrepancies),
+      total,
+      page: Math.max(page, 1),
+      pageSize: take,
+    };
+  }
+
+  /** Tous les écarts enrichis, sans pagination — réservé aux exports CSV/Excel. */
+  private async allDiscrepanciesEnriched(campaignId: string) {
     const discrepancies = await this.prisma.campaignDiscrepancy.findMany({
       where: { campaignId },
       orderBy: { createdAt: 'desc' },
-      take: 500,
     });
+    return this.enrichDiscrepancies(discrepancies);
+  }
 
-    // Charge en une fois toutes les entrées référencées par les écarts.
+  /** Charge en une fois les entrées gauche/droite référencées par des écarts. */
+  private async enrichDiscrepancies<
+    T extends { leftEntryId: string | null; rightEntryId: string | null },
+  >(discrepancies: T[]) {
     const ids = discrepancies
       .flatMap((d) => [d.leftEntryId, d.rightEntryId])
       .filter((x): x is string => Boolean(x));
@@ -266,7 +298,10 @@ export class MatchService {
   private async discrepancyTable(
     campaignId: string,
   ): Promise<{ header: string[]; rows: (string | number)[][] }> {
-    const data = await this.listDiscrepancies(campaignId);
+    // Un export doit couvrir tous les écarts, pas une seule page : le
+    // plafond de pageSize (200) de listDiscrepancies() ne convient pas ici,
+    // on requête donc directement sans pagination.
+    const data = await this.allDiscrepanciesEnriched(campaignId);
     const header = [
       'TYPE',
       'STATUT',

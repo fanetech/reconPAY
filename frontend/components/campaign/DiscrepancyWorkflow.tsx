@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Loader2, RefreshCw, ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { PaginationBar } from '@/components/pagination-bar';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -73,6 +74,9 @@ export function DiscrepancyWorkflow({
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const PAGE_SIZE = 50;
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
 
   // Saisie du formulaire de proposition, par écart.
   const [form, setForm] = useState<{ id: string; amount: string; comment: string } | null>(
@@ -82,20 +86,35 @@ export function DiscrepancyWorkflow({
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const query = status === ALL ? '' : `?status=${status}`;
+      const params = new URLSearchParams({
+        page: String(page),
+        pageSize: String(PAGE_SIZE),
+      });
+      if (status !== ALL) params.set('status', status);
       const res = await fetch(
-        `/api/backend/campaigns/${campaignId}/discrepancies${query}`,
+        `/api/backend/campaigns/${campaignId}/discrepancies?${params}`,
         { cache: 'no-store' },
       );
-      if (res.ok) setItems(await res.json());
+      if (res.ok) {
+        const d = await res.json();
+        setItems(d.items);
+        setTotal(d.total);
+      }
     } finally {
       setLoading(false);
     }
-  }, [campaignId, status]);
+  }, [campaignId, status, page]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Changer de filtre revient à la première page : la page 3 du filtre
+  // précédent n'a pas de sens pour un nouveau filtre.
+  useEffect(() => {
+    setPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
 
   async function act(
     id: string,
@@ -356,6 +375,13 @@ export function DiscrepancyWorkflow({
               )}
             </TableBody>
           </Table>
+          <PaginationBar
+            page={page}
+            pageSize={PAGE_SIZE}
+            total={total}
+            onChange={setPage}
+            loading={loading}
+          />
         </div>
       </CardContent>
     </Card>

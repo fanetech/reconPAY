@@ -45,13 +45,33 @@ export class DiscrepancyService {
     return found;
   }
 
-  /** Écarts de la campagne, les plus récemment modifiés d'abord. */
-  async list(campaignId: string, status?: DiscrepancyStatus) {
-    return this.prisma.campaignDiscrepancy.findMany({
-      where: { campaignId, ...(status ? { status } : {}) },
-      orderBy: { updatedAt: 'desc' },
-      take: 500,
-    });
+  /**
+   * Écarts de la campagne, les plus récemment modifiés d'abord, paginés
+   * (page 1-indexée). Un `take: 500` fixe chargeait toute la page d'un coup
+   * à chaque filtre — lent dès que la campagne accumule des écarts, et sans
+   * moyen de voir au-delà de la 500e ligne.
+   */
+  async list(
+    campaignId: string,
+    status?: DiscrepancyStatus,
+    page = 1,
+    pageSize = 50,
+  ) {
+    const where = { campaignId, ...(status ? { status } : {}) };
+    const take = Math.min(Math.max(pageSize, 1), 200);
+    const skip = (Math.max(page, 1) - 1) * take;
+
+    const [items, total] = await Promise.all([
+      this.prisma.campaignDiscrepancy.findMany({
+        where,
+        orderBy: { updatedAt: 'desc' },
+        skip,
+        take,
+      }),
+      this.prisma.campaignDiscrepancy.count({ where }),
+    ]);
+
+    return { items, total, page: Math.max(page, 1), pageSize: take };
   }
 
   /** Compteurs par statut, pour les filtres et les badges de l'écran. */

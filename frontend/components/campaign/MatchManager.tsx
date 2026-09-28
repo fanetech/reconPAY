@@ -21,6 +21,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { DiscrepancyTypeBadge } from '@/components/status-badges';
+import { PaginationBar } from '@/components/pagination-bar';
 import { formatFcfa, formatPercent, formatDate } from '@/lib/format';
 
 interface Stats {
@@ -60,29 +61,58 @@ export function MatchManager({ campaignId }: { campaignId: string }) {
   const router = useRouter();
   const [stats, setStats] = useState<Stats | null>(null);
   const [discrepancies, setDiscrepancies] = useState<Discrepancy[]>([]);
+  const [discrepanciesTotal, setDiscrepanciesTotal] = useState(0);
+  const [discrepanciesLoading, setDiscrepanciesLoading] = useState(false);
+  const DISCREPANCIES_PAGE_SIZE = 50;
+  const [discrepanciesPage, setDiscrepanciesPage] = useState(1);
   const [categories, setCategories] = useState<string[]>([]);
   const [lastRun, setLastRun] = useState<Run | null>(null);
   const [category, setCategory] = useState<string>(ALL);
   const [busy, setBusy] = useState(false);
 
+  const base = `/api/backend/campaigns/${campaignId}/match`;
+
   async function load() {
-    const base = `/api/backend/campaigns/${campaignId}/match`;
-    const [s, d, c, r] = await Promise.all([
+    const [s, c, r] = await Promise.all([
       fetch(`${base}/stats`, { cache: 'no-store' }).then((x) => (x.ok ? x.json() : null)),
-      fetch(`${base}/discrepancies`, { cache: 'no-store' }).then((x) => (x.ok ? x.json() : [])),
       fetch(`${base}/categories`, { cache: 'no-store' }).then((x) => (x.ok ? x.json() : [])),
       fetch(`${base}/runs`, { cache: 'no-store' }).then((x) => (x.ok ? x.json() : [])),
     ]);
     setStats(s);
-    setDiscrepancies(d);
     setCategories(c);
     setLastRun(r?.[0] ?? null);
+  }
+
+  // Les écarts sont chargés à part, page par page : la jointure gauche/droite
+  // qu'ils portent est coûteuse à charger en un seul bloc (des centaines de
+  // lignes) là où stats/categories/runs restent légers.
+  async function loadDiscrepancies() {
+    setDiscrepanciesLoading(true);
+    try {
+      const params = new URLSearchParams({
+        page: String(discrepanciesPage),
+        pageSize: String(DISCREPANCIES_PAGE_SIZE),
+      });
+      const res = await fetch(`${base}/discrepancies?${params}`, { cache: 'no-store' });
+      if (res.ok) {
+        const d = await res.json();
+        setDiscrepancies(d.items);
+        setDiscrepanciesTotal(d.total);
+      }
+    } finally {
+      setDiscrepanciesLoading(false);
+    }
   }
 
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [campaignId]);
+
+  useEffect(() => {
+    void loadDiscrepancies();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [campaignId, discrepanciesPage]);
 
   async function run() {
     setBusy(true);
@@ -97,6 +127,11 @@ export function MatchManager({ campaignId }: { campaignId: string }) {
         body: JSON.stringify(body),
       });
       await load();
+      // Le run recalcule tous les écarts : la page précédente n'a plus de
+      // sens, on revient au début (le changement de page déclenche déjà le
+      // rechargement via l'effet ci-dessus).
+      if (discrepanciesPage === 1) await loadDiscrepancies();
+      else setDiscrepanciesPage(1);
       router.refresh();
     } finally {
       setBusy(false);
@@ -150,9 +185,9 @@ export function MatchManager({ campaignId }: { campaignId: string }) {
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="text-base">
-            Écarts détectés ({discrepancies.length})
+            Écarts détectés ({discrepanciesTotal})
           </CardTitle>
-          {discrepancies.length > 0 && (
+          {discrepanciesTotal > 0 && (
             <div className="flex gap-2">
               <Button variant="outline" size="sm" asChild>
                 <a href={`/api/backend/campaigns/${campaignId}/match/discrepancies-export.csv`}>
@@ -180,7 +215,7 @@ export function MatchManager({ campaignId }: { campaignId: string }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {discrepancies.slice(0, 200).map((d) => (
+                {discrepancies.map((d) => (
                   <TableRow key={d.id}>
                     <TableCell>
                       <DiscrepancyTypeBadge type={d.suggestedType ?? d.type} />
@@ -215,7 +250,7 @@ export function MatchManager({ campaignId }: { campaignId: string }) {
                     <TableCell className="text-muted-foreground">{d.comment ?? '—'}</TableCell>
                   </TableRow>
                 ))}
-                {discrepancies.length === 0 && (
+                {discrepanciesTotal === 0 && (
                   <TableRow>
                     <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
                       Aucun écart. Lancez un rapprochement.
@@ -224,6 +259,13 @@ export function MatchManager({ campaignId }: { campaignId: string }) {
                 )}
               </TableBody>
             </Table>
+            <PaginationBar
+              page={discrepanciesPage}
+              pageSize={DISCREPANCIES_PAGE_SIZE}
+              total={discrepanciesTotal}
+              onChange={setDiscrepanciesPage}
+              loading={discrepanciesLoading}
+            />
           </div>
         </CardContent>
       </Card>

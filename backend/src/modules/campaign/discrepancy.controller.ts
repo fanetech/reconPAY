@@ -38,8 +38,15 @@ export class DiscrepancyController {
   list(
     @Param('campaignId') campaignId: string,
     @Query('status') status?: DiscrepancyStatus,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
   ) {
-    return this.service.list(campaignId, status);
+    return this.service.list(
+      campaignId,
+      status,
+      page ? Number(page) : undefined,
+      pageSize ? Number(pageSize) : undefined,
+    );
   }
 
   @Get('counts')

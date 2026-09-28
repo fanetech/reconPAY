@@ -4,6 +4,7 @@ import {
   Get,
   Param,
   Post,
+  Query,
   Res,
   UseGuards,
 } from '@nestjs/common';
@@ -47,8 +48,16 @@ export class MatchController {
   }
 
   @Get('discrepancies')
-  discrepancies(@Param('campaignId') campaignId: string) {
-    return this.service.listDiscrepancies(campaignId);
+  discrepancies(
+    @Param('campaignId') campaignId: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    return this.service.listDiscrepancies(
+      campaignId,
+      page ? Number(page) : undefined,
+      pageSize ? Number(pageSize) : undefined,
+    );
   }
 
   /** Export CSV des écarts (détails + explication). */
