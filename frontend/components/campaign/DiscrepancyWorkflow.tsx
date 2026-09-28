@@ -296,7 +296,27 @@ export function DiscrepancyWorkflow({
                             Prendre en charge
                           </Button>
                         )}
-                        {canTreat && instructing && (
+                        {/* TIMING : la contrepartie existe et le montant
+                            correspond, seule la date dépasse la fenêtre —
+                            le moteur l'a déjà dit dans d.comment
+                            (« Hors fenêtre: N jours »). Rien à saisir de
+                            plus : un clic envoie directement ce motif comme
+                            justification (RG-08 respecté sans redemander à
+                            l'utilisateur une explication déjà connue). */}
+                        {canTreat && instructing && d.type === 'TIMING' && (
+                          <Button
+                            size="sm"
+                            disabled={busy}
+                            onClick={() =>
+                              act(d.id, 'propose', {
+                                comment: d.comment ?? 'Délai hors fenêtre, sans incidence financière.',
+                              })
+                            }
+                          >
+                            Valider le délai
+                          </Button>
+                        )}
+                        {canTreat && instructing && d.type !== 'TIMING' && (
                           <Button
                             size="sm"
                             disabled={busy}
