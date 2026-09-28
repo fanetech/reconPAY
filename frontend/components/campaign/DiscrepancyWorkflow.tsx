@@ -45,12 +45,17 @@ interface Discrepancy {
 const ALL = '__all__';
 
 /**
- * Types d'écart sans contrepartie identifiée : il n'y a rien à chiffrer
- * (aucune des deux transactions ne porte de montant à ajuster l'une contre
- * l'autre), le champ montant du formulaire de proposition n'a donc pas de
- * sens et serait trompeur à laisser visible.
+ * Seul FEES porte un véritable écart de montant : c'est le seul type que le
+ * moteur de rapprochement calcule avec un `amountGap` non nul (deux
+ * transactions retrouvées, montants différents — cf. `campaign-matcher.ts`).
+ * Les autres types portent toujours `amountGap: null` à la détection :
+ * TIMING est un décalage de date entre deux montants identiques,
+ * MISSING_INTERNAL/MISSING_PARTNER n'ont pas de contrepartie à chiffrer,
+ * DUPLICATE est un doublon de clé. Le champ montant n'a donc de sens que
+ * pour FEES — l'afficher ailleurs suggérerait à tort qu'il y a un montant à
+ * ajuster.
  */
-const NO_AMOUNT_TYPES = new Set(['MISSING_INTERNAL', 'MISSING_PARTNER', 'DUPLICATE']);
+const AMOUNT_ADJUSTABLE_TYPES = new Set(['FEES']);
 
 /** Aide contextuelle par type, pour guider une justification exploitable. */
 const JUSTIFICATION_PLACEHOLDER: Record<string, string> = {
@@ -374,10 +379,10 @@ export function DiscrepancyWorkflow({
 
                       {form?.id === d.id && (
                         <div className="mt-3 space-y-2 rounded-md border bg-muted/30 p-3 text-left">
-                          {/* Un MISSING_INTERNAL/MISSING_PARTNER/DUPLICATE n'a
-                              pas de contrepartie à chiffrer l'une contre
-                              l'autre : le champ montant n'a pas de sens. */}
-                          {!NO_AMOUNT_TYPES.has(d.type) && (
+                          {/* Seul FEES porte un véritable écart de montant à
+                              ajuster — TIMING, MISSING_*, DUPLICATE n'ont
+                              jamais d'amountGap à la détection. */}
+                          {AMOUNT_ADJUSTABLE_TYPES.has(d.type) && (
                             <Input
                               placeholder="Montant de l'ajustement (FCFA, optionnel)"
                               value={form.amount}
