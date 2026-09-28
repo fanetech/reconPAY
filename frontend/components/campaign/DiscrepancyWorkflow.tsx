@@ -6,13 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PaginationBar } from '@/components/pagination-bar';
 import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   Table,
   TableBody,
@@ -153,27 +147,15 @@ export function DiscrepancyWorkflow({
 
   return (
     <Card>
-      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0">
-        <div>
-          <CardTitle>Traitement des écarts</CardTitle>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Un ajustement financier est proposé par l&apos;instructeur puis
-            validé par un superviseur, qui ne peut pas valider le sien.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Select value={status} onValueChange={setStatus}>
-            <SelectTrigger className="w-48">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {STATUS_FILTERS.map((f) => (
-                <SelectItem key={f.value} value={f.value}>
-                  {f.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+      <CardHeader className="space-y-3">
+        <div className="flex flex-row flex-wrap items-center justify-between gap-3">
+          <div>
+            <CardTitle>Traitement des écarts</CardTitle>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Un ajustement financier est proposé par l&apos;instructeur puis
+              validé par un superviseur, qui ne peut pas valider le sien.
+            </p>
+          </div>
           <Button variant="outline" size="sm" onClick={load} disabled={loading}>
             {loading ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -183,6 +165,15 @@ export function DiscrepancyWorkflow({
             Actualiser
           </Button>
         </div>
+        <Tabs value={status} onValueChange={setStatus}>
+          <TabsList className="flex-wrap">
+            {STATUS_FILTERS.map((f) => (
+              <TabsTrigger key={f.value} value={f.value}>
+                {f.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
       </CardHeader>
 
       <CardContent className="space-y-3">
