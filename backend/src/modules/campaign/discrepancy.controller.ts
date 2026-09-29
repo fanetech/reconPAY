@@ -56,6 +56,19 @@ export class DiscrepancyController {
     return this.service.counts(campaignId);
   }
 
+  /**
+   * Déclenchement manuel de l'escalade auto (RG-09), en plus du cron horaire
+   * — même logique que `alerts/run` pour les seuils : démontrable sans
+   * attendre, idempotent (un écart déjà escaladé ne l'est pas deux fois).
+   */
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('DISCREPANCY_ESCALATE_OVERDUE', 'CampaignDiscrepancy')
+  @Post('escalate-overdue')
+  async escalateOverdue(@Param('campaignId') campaignId: string) {
+    const escalated = await this.service.escalateOverdue(campaignId);
+    return { escalated };
+  }
+
   @Roles(Role.ANALYST, Role.SUPERVISOR)
   @Audit('DISCREPANCY_TAKE', 'CampaignDiscrepancy')
   @Post(':id/take')

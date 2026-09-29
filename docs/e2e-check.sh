@@ -123,6 +123,44 @@ else
   ko "Recherche par référence: aucun écart avec référence exploitable"
 fi
 
+echo "════════ 4c. ESCALADE AUTOMATIQUE DES ÉCARTS (RG-09) ════════"
+# Un écart resté OPEN au-delà du délai configuré doit être escaladé sans
+# intervention humaine pour le déclenchement (mais sans action financière :
+# RG-10) ; un écart récent ou déjà traité ne doit pas l'être.
+OLD=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/discrepancies?status=OPEN" | python3 -c 'import sys,json;d=json.load(sys.stdin)["items"];print(d[0]["id"] if d else "")')
+if [ -n "$OLD" ]; then
+  # Recule updatedAt de 72h pour simuler un écart ancien, sans attendre le cron horaire.
+  docker exec postgres-container psql -U reconciliation -d reconciliation -c \
+    "UPDATE \"CampaignDiscrepancy\" SET \"updatedAt\" = now() - interval '72 hours' WHERE id = '$OLD';" >/dev/null 2>&1
+  esc1=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/discrepancies/escalate-overdue" | jq_get escalated)
+  awk "BEGIN{exit !($esc1>=1)}" 2>/dev/null && ok "RG-09: écart ancien (72h) escaladé automatiquement ($esc1)" || ko "RG-09 escalade ($esc1)"
+  st=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/discrepancies?status=ESCALATED" | python3 -c "import sys,json;d=json.load(sys.stdin)['items'];print('ESCALATED' if any(x['id']=='$OLD' for x in d) else 'absent')")
+  [ "$st" = "ESCALATED" ] && ok "RG-09: statut ESCALATED visible sur l'écart" || ko "RG-09 statut ($st)"
+  # Idempotent : un écart déjà escaladé ne l'est pas deux fois.
+  esc2=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/discrepancies/escalate-overdue" | jq_get escalated)
+  [ "$esc2" = "0" ] && ok "RG-09: ré-exécution idempotente (0 nouvel écart)" || ko "RG-09 idempotence ($esc2)"
+else
+  ko "RG-09: aucun écart ouvert disponible pour le test"
+fi
+# Un écart récent (juste créé/pris en charge) ne doit pas être escaladé.
+RECENT=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/discrepancies?status=IN_PROGRESS" | python3 -c 'import sys,json;d=json.load(sys.stdin)["items"];print(d[0]["id"] if d else "")')
+if [ -n "$RECENT" ]; then
+  curl -s -o /dev/null -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/discrepancies/escalate-overdue"
+  still=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/discrepancies?status=IN_PROGRESS" | python3 -c "import sys,json;d=json.load(sys.stdin)['items'];print('present' if any(x['id']=='$RECENT' for x in d) else 'absent')")
+  [ "$still" = "present" ] && ok "RG-09: écart récent non escaladé à tort" || ko "RG-09 faux positif ($still)"
+fi
+# Désactivation : `enabled=false` doit empêcher toute escalade auto. Réutilise
+# l'écart déjà escaladé plus haut (peu de garantie qu'un autre OPEN subsiste
+# dans une campagne de test à 3 écarts) : le repasser OPEN+ancien puis
+# vérifier qu'il n'est PAS ré-escaladé prouve que le drapeau coupe bien le
+# déclenchement, indépendamment de l'ancienneté.
+curl -s -o /dev/null -b /tmp/adm.txt -X PATCH "$F/api/backend/admin/rules/discrepancy.escalation" -H "Content-Type: application/json" -d '{"value":{"enabled":false,"afterHours":48}}'
+docker exec postgres-container psql -U reconciliation -d reconciliation -c \
+  "UPDATE \"CampaignDiscrepancy\" SET status = 'OPEN', \"updatedAt\" = now() - interval '200 hours' WHERE id = '$OLD';" >/dev/null 2>&1
+esc3=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/discrepancies/escalate-overdue" | jq_get escalated)
+[ "$esc3" = "0" ] && ok "RG-09: escalade désactivable (enabled=false → 0)" || ko "RG-09 désactivation ($esc3)"
+curl -s -o /dev/null -b /tmp/adm.txt -X PATCH "$F/api/backend/admin/rules/discrepancy.escalation" -H "Content-Type: application/json" -d '{"value":{"enabled":true,"afterHours":48}}'
+
 echo "════════ 5. SUGGESTIONS PAR SIMILARITÉ ════════"
 sg=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/match/suggestions" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("list" if isinstance(d,list) else "err")')
 [ "$sg" = "list" ] && ok "Endpoint suggestions (liste scorée, déterministe)" || ko "Suggestions ($sg)"

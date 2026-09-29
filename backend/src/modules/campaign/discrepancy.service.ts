@@ -1,8 +1,10 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { CampaignDiscrepancy, DiscrepancyStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
@@ -11,6 +13,12 @@ import {
   ProposeAdjustmentDto,
   RejectAdjustmentDto,
 } from './dto/discrepancy.dto';
+import {
+  DEFAULT_DISCREPANCY_ESCALATION_CONFIG,
+  DISCREPANCY_ESCALATION_CONFIG_DESCRIPTION,
+  DISCREPANCY_ESCALATION_CONFIG_KEY,
+  DiscrepancyEscalationConfig,
+} from './discrepancy-escalation.config';
 
 /**
  * Workflow de traitement des écarts et de validation des ajustements
@@ -28,6 +36,8 @@ import {
  */
 @Injectable()
 export class DiscrepancyService {
+  private readonly logger = new Logger(DiscrepancyService.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   /**
@@ -297,5 +307,93 @@ export class DiscrepancyService {
         comment: dto.comment ?? d.comment,
       },
     });
+  }
+
+  /** Config d'escalade auto de la structure ; crée l'entrée par défaut si absente. */
+  async loadEscalationConfig(
+    organizationId: string,
+  ): Promise<DiscrepancyEscalationConfig> {
+    const row = await this.prisma.ruleConfig.findUnique({
+      where: {
+        organizationId_key: {
+          organizationId,
+          key: DISCREPANCY_ESCALATION_CONFIG_KEY,
+        },
+      },
+    });
+    if (row) return row.value as unknown as DiscrepancyEscalationConfig;
+    const created = await this.prisma.ruleConfig.create({
+      data: {
+        organizationId,
+        key: DISCREPANCY_ESCALATION_CONFIG_KEY,
+        value: DEFAULT_DISCREPANCY_ESCALATION_CONFIG as unknown as Prisma.InputJsonValue,
+        description: DISCREPANCY_ESCALATION_CONFIG_DESCRIPTION,
+      },
+    });
+    return created.value as unknown as DiscrepancyEscalationConfig;
+  }
+
+  /**
+   * Escalade automatique (RG-09) : un écart encore OPEN/IN_PROGRESS depuis
+   * plus de `afterHours` passe ESCALATED, sans intervention humaine pour le
+   * déclenchement — mais sans action corrective non plus (RG-10) : on
+   * signale au superviseur, on ne modifie rien de financier. `updatedAt` est
+   * la référence d'ancienneté : une prise en charge (`take`) la rafraîchit,
+   * donc un écart activement travaillé n'est pas escaladé à tort.
+   */
+  async escalateOverdue(campaignId: string): Promise<number> {
+    const campaign = await this.prisma.campaign.findUnique({
+      where: { id: campaignId },
+      select: { organizationId: true },
+    });
+    if (!campaign) return 0;
+
+    const config = await this.loadEscalationConfig(campaign.organizationId);
+    if (!config.enabled) return 0;
+
+    const threshold = new Date(Date.now() - config.afterHours * 3600_000);
+    const { count } = await this.prisma.campaignDiscrepancy.updateMany({
+      where: {
+        campaignId,
+        status: { in: [DiscrepancyStatus.OPEN, DiscrepancyStatus.IN_PROGRESS] },
+        updatedAt: { lt: threshold },
+      },
+      data: {
+        status: DiscrepancyStatus.ESCALATED,
+        comment: `Escaladé automatiquement : non traité depuis plus de ${config.afterHours} h (RG-09).`,
+      },
+    });
+    return count;
+  }
+
+  /**
+   * Parcourt les campagnes ayant des écarts en cours et escalade celles
+   * dont le délai est dépassé. Granularité horaire : un délai en heures n'a
+   * pas besoin d'une vérification plus fréquente, et ça reste léger sur une
+   * base avec de nombreuses campagnes.
+   */
+  @Cron(CronExpression.EVERY_HOUR)
+  async scheduledEscalation(): Promise<void> {
+    try {
+      const campaigns = await this.prisma.campaign.findMany({
+        where: {
+          discrepancies: {
+            some: { status: { in: [DiscrepancyStatus.OPEN, DiscrepancyStatus.IN_PROGRESS] } },
+          },
+        },
+        select: { id: true },
+      });
+      let total = 0;
+      for (const c of campaigns) {
+        total += await this.escalateOverdue(c.id);
+      }
+      if (total > 0) {
+        this.logger.log(`Escalade automatique (RG-09) : ${total} écart(s) escaladé(s).`);
+      }
+    } catch (e) {
+      this.logger.error(
+        `Échec de l'escalade automatique planifiée: ${e instanceof Error ? e.message : e}`,
+      );
+    }
   }
 }

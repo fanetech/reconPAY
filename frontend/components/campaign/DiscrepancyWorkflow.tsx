@@ -68,6 +68,37 @@ const JUSTIFICATION_PLACEHOLDER: Record<string, string> = {
   OTHER: 'Justification (obligatoire)',
 };
 
+/**
+ * Âge d'un écart encore ouvert, en jours pleins depuis `updatedAt` — une
+ * prise en charge (`take`) rafraîchit ce champ, donc l'âge reflète le temps
+ * sans action, pas le temps depuis la détection. Seuils indicatifs (pas liés
+ * à `discrepancy.escalation.afterHours` en base : ce badge est un repère
+ * visuel rapide, l'escalade auto RG-09 reste la seule source de vérité pour
+ * le déclenchement réel).
+ */
+function ageInDays(updatedAt: string): number {
+  const ms = Date.now() - new Date(updatedAt).getTime();
+  return Math.max(0, Math.floor(ms / 86_400_000));
+}
+
+function AgeBadge({ updatedAt }: { updatedAt: string }) {
+  const days = ageInDays(updatedAt);
+  const label = days === 0 ? "Aujourd'hui" : days === 1 ? '1 jour' : `${days} jours`;
+  const tone =
+    days >= 3
+      ? 'border-destructive/40 bg-destructive/10 text-destructive'
+      : days >= 1
+        ? 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+        : 'border-muted-foreground/20 bg-muted text-muted-foreground';
+  return (
+    <span
+      className={`inline-flex w-fit items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${tone}`}
+    >
+      Ouvert depuis {label}
+    </span>
+  );
+}
+
 const STATUS_FILTERS: Array<{ value: string; label: string }> = [
   { value: ALL, label: 'Tous les écarts' },
   { value: 'OPEN', label: 'Ouverts' },
@@ -264,6 +295,7 @@ export function DiscrepancyWorkflow({
                 <TableHead className="text-right">Montant d&apos;écart</TableHead>
                 <TableHead>Justification</TableHead>
                 <TableHead>Mise à jour</TableHead>
+                <TableHead>Ancienneté</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -317,6 +349,13 @@ export function DiscrepancyWorkflow({
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">
                       {formatDate(d.updatedAt)}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {d.status === 'OPEN' || d.status === 'IN_PROGRESS' ? (
+                        <AgeBadge updatedAt={d.updatedAt} />
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
                     </TableCell>
                     <TableCell className="align-top">
                       <div className="flex w-48 flex-col items-stretch gap-1.5">
