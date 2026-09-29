@@ -154,6 +154,13 @@ export function DiscrepancyWorkflow({
   const [form, setForm] = useState<{ id: string; amount: string; comment: string } | null>(
     null,
   );
+  // Suggestion FEES tirée des ajustements déjà résolus pour le même
+  // partenaire (aide au remplissage, RG-10 : jamais appliquée seule).
+  const [suggestion, setSuggestion] = useState<{
+    comment: string;
+    amountGap: string | null;
+    occurrences: number;
+  } | null>(null);
 
   // Recherche d'une transaction précise parmi les écarts (référence, des
   // deux côtés) : « cette transaction est-elle en attente de traitement ? ».
@@ -269,11 +276,40 @@ export function DiscrepancyWorkflow({
         );
       } else {
         setForm(null);
+        setSuggestion(null);
         await load();
       }
     } finally {
       setBusyId(null);
     }
+  }
+
+  /**
+   * Ouvre le formulaire de proposition et, pour un FEES, va chercher une
+   * suggestion tirée des ajustements déjà résolus pour le même partenaire —
+   * l'instructeur la voit avant de saisir, il ne la subit pas.
+   */
+  async function openProposeForm(d: Discrepancy) {
+    setForm({ id: d.id, amount: '', comment: '' });
+    setSuggestion(null);
+    if (d.type !== 'FEES') return;
+    const res = await fetch(
+      `/api/backend/campaigns/${campaignId}/discrepancies/${d.id}/suggest-adjustment`,
+      { cache: 'no-store' },
+    );
+    if (res.ok) {
+      const s = await res.json();
+      if (s) setSuggestion(s);
+    }
+  }
+
+  function applySuggestion() {
+    if (!form || !suggestion) return;
+    setForm({
+      ...form,
+      amount: suggestion.amountGap ?? form.amount,
+      comment: suggestion.comment,
+    });
   }
 
   function toggleSelected(id: string) {
@@ -653,9 +689,7 @@ export function DiscrepancyWorkflow({
                           <Button
                             size="sm"
                             disabled={busy}
-                            onClick={() =>
-                              setForm({ id: d.id, amount: '', comment: '' })
-                            }
+                            onClick={() => openProposeForm(d)}
                           >
                             Proposer un ajustement
                           </Button>
@@ -732,6 +766,27 @@ export function DiscrepancyWorkflow({
 
                       {form?.id === d.id && (
                         <div className="mt-3 space-y-2 rounded-md border bg-muted/30 p-3 text-left">
+                          {/* Suggestion tirée des ajustements FEES déjà
+                              résolus pour le même partenaire — aide au
+                              remplissage, jamais appliquée seule (RG-10) :
+                              l'instructeur choisit de l'utiliser ou non. */}
+                          {suggestion && (
+                            <div className="flex flex-wrap items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-2.5 py-2 text-xs">
+                              <span>
+                                Suggestion ({suggestion.occurrences} cas similaire(s) déjà
+                                résolu(s) pour ce partenaire)
+                                {suggestion.amountGap
+                                  ? ` : ${formatFcfa(suggestion.amountGap)} — `
+                                  : ' : '}
+                                <span className="italic text-muted-foreground">
+                                  « {suggestion.comment} »
+                                </span>
+                              </span>
+                              <Button size="sm" variant="outline" onClick={applySuggestion}>
+                                Utiliser la suggestion
+                              </Button>
+                            </div>
+                          )}
                           {/* Seul FEES porte un véritable écart de montant à
                               ajuster — TIMING, MISSING_*, DUPLICATE n'ont
                               jamais d'amountGap à la détection. */}
@@ -755,7 +810,10 @@ export function DiscrepancyWorkflow({
                             <Button
                               size="sm"
                               variant="ghost"
-                              onClick={() => setForm(null)}
+                              onClick={() => {
+                                setForm(null);
+                                setSuggestion(null);
+                              }}
                             >
                               Annuler
                             </Button>

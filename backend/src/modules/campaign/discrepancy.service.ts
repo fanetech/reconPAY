@@ -190,6 +190,84 @@ export class DiscrepancyService {
     return out;
   }
 
+  /**
+   * Suggestion d'ajustement pour un écart FEES, à partir des ajustements
+   * FEES déjà résolus sur la même source côté droit (le partenaire porte le
+   * barème de frais, pas la campagne entière). Une suggestion n'est
+   * proposée que si l'écart de montant observé est proche (±5 %, ou ±1 FCFA
+   * pour un tout petit montant) d'un cas déjà tranché — un barème de frais
+   * réel est stable, un écart franchement différent n'est probablement pas
+   * le même motif. RG-10 : c'est une aide au remplissage, jamais appliqué
+   * automatiquement — l'instructeur voit la suggestion et la confirme ou
+   * l'ignore.
+   */
+  async suggestFeeAdjustment(
+    campaignId: string,
+    id: string,
+  ): Promise<{
+    comment: string;
+    amountGap: string | null;
+    occurrences: number;
+  } | null> {
+    const d = await this.get(campaignId, id);
+    if (d.type !== DiscrepancyType.FEES || d.amountGap === null || !d.rightEntryId) {
+      return null;
+    }
+    const rightEntry = await this.prisma.ledgerEntry.findUnique({
+      where: { id: d.rightEntryId },
+      select: { sourceId: true },
+    });
+    if (!rightEntry) return null;
+
+    const gap = d.amountGap;
+    const tolerance = gap === 0n ? 1n : (gap < 0n ? -gap : gap) / 20n + 1n; // ~5%
+    const min = gap - tolerance;
+    const max = gap + tolerance;
+
+    const past = await this.prisma.campaignDiscrepancy.findMany({
+      where: {
+        campaignId,
+        id: { not: id },
+        type: DiscrepancyType.FEES,
+        status: DiscrepancyStatus.RESOLVED,
+        amountGap: { gte: min, lte: max },
+        comment: { not: null },
+      },
+      select: { comment: true, amountGap: true, rightEntryId: true },
+      orderBy: { updatedAt: 'desc' },
+      take: 50,
+    });
+    if (past.length === 0) return null;
+
+    // Ne retenir que les cas du même partenaire (source droite).
+    const rightIds = past.map((p) => p.rightEntryId).filter((x): x is string => Boolean(x));
+    const rightEntries = rightIds.length
+      ? await this.prisma.ledgerEntry.findMany({
+          where: { id: { in: rightIds } },
+          select: { id: true, sourceId: true },
+        })
+      : [];
+    const sourceById = new Map(rightEntries.map((e) => [e.id, e.sourceId]));
+    const samePartner = past.filter(
+      (p) => p.rightEntryId && sourceById.get(p.rightEntryId) === rightEntry.sourceId,
+    );
+    if (samePartner.length === 0) return null;
+
+    // Justification la plus fréquente parmi les cas retenus.
+    const tally = new Map<string, number>();
+    for (const p of samePartner) {
+      const c = p.comment as string;
+      tally.set(c, (tally.get(c) ?? 0) + 1);
+    }
+    const [bestComment] = [...tally.entries()].sort((a, b) => b[1] - a[1])[0];
+
+    return {
+      comment: bestComment,
+      amountGap: samePartner[0].amountGap?.toString() ?? null,
+      occurrences: samePartner.length,
+    };
+  }
+
   /** Prise en charge : l'écart est attribué à celui qui l'instruit. */
   async take(campaignId: string, id: string, userId: string) {
     const d = await this.get(campaignId, id);

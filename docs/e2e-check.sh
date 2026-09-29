@@ -217,6 +217,45 @@ foreign=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/discrepa
 docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name='E2E lot';" >/dev/null 2>&1
 rm -f /tmp/e2e_lot_left.csv /tmp/e2e_lot_right.csv
 
+echo "════════ 4e. SUGGESTION D'AJUSTEMENT FEES (historique par partenaire) ════════"
+# Deux FEES du même partenaire (même source droite), écart de montant proche
+# (500 FCFA sur 10000) : une fois le premier résolu avec une justification,
+# le second doit se voir proposer cette même justification.
+docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name='E2E fees';" >/dev/null 2>&1
+CID5=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns" -H "Content-Type: application/json" -d '{"name":"E2E fees","type":"TRANSACTION_SETTLEMENT"}' | jq_get id)
+SL5=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID5/sources" -H "Content-Type: application/json" -d '{"label":"Transactions","kind":"CSV","side":"LEFT"}' | jq_get id)
+SR5=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID5/sources" -H "Content-Type: application/json" -d '{"label":"Reglements","kind":"CSV","side":"RIGHT"}' | jq_get id)
+printf 'ref;montant;date\nFEE-001;10000;2026-08-01\nFEE-002;20000;2026-08-01\n' > /tmp/e2e_fees_left.csv
+printf 'ref;montant;date\nFEE-001;9500;2026-08-01\nFEE-002;19500;2026-08-01\n' > /tmp/e2e_fees_right.csv
+UL5=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID5/sources/$SL5/upload" -F "file=@/tmp/e2e_fees_left.csv")
+UR5=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID5/sources/$SR5/upload" -F "file=@/tmp/e2e_fees_right.csv")
+curl -s -o /dev/null -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID5/batches/$(echo "$UL5" | jq_get batchId)/commit"
+curl -s -o /dev/null -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID5/batches/$(echo "$UR5" | jq_get batchId)/commit"
+curl -s -o /dev/null -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID5/match/run" -H "Content-Type: application/json" -d '{"mode":"GLOBAL"}'
+
+FEE_IDS=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID5/discrepancies?type=FEES" | python3 -c 'import sys,json;print(json.dumps([x["id"] for x in json.load(sys.stdin)["items"]]))')
+FEE1=$(echo "$FEE_IDS" | python3 -c 'import sys,json;print(json.load(sys.stdin)[0])')
+FEE2=$(echo "$FEE_IDS" | python3 -c 'import sys,json;print(json.load(sys.stdin)[1])')
+
+# Avant toute résolution : aucune suggestion (pas encore de précédent).
+# NestJS sérialise un retour `null` en corps vide (pas le littéral JSON "null").
+none=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID5/discrepancies/$FEE1/suggest-adjustment")
+[ -z "$none" ] && ok "FEES: aucune suggestion sans précédent résolu" || ko "FEES suggestion précoce ($none)"
+
+# Résoudre le premier avec une justification explicite.
+curl -s -o /dev/null -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID5/discrepancies/$FEE1/propose" -H "Content-Type: application/json" -d '{"amountGap":"500","comment":"Frais de retrait GIM-UEMOA 5% appliques par le partenaire."}'
+curl -s -o /dev/null -b /tmp/sup.txt -X POST "$F/api/backend/campaigns/$CID5/discrepancies/$FEE1/validate"
+
+# Le second (même partenaire, écart proche 500/10000≈2.5%) doit être suggéré.
+sug=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID5/discrepancies/$FEE2/suggest-adjustment")
+sugComment=$(echo "$sug" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["comment"] if d else "")' 2>/dev/null)
+[ "$sugComment" = "Frais de retrait GIM-UEMOA 5% appliques par le partenaire." ] && ok "FEES: suggestion proposée à partir du cas résolu du même partenaire" || ko "FEES suggestion ($sug)"
+sugOcc=$(echo "$sug" | jq_get occurrences)
+[ "$sugOcc" = "1" ] && ok "FEES: occurrences comptées (1 cas similaire)" || ko "FEES occurrences ($sugOcc)"
+
+docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name='E2E fees';" >/dev/null 2>&1
+rm -f /tmp/e2e_fees_left.csv /tmp/e2e_fees_right.csv
+
 echo "════════ 5. SUGGESTIONS PAR SIMILARITÉ ════════"
 sg=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/match/suggestions" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("list" if isinstance(d,list) else "err")')
 [ "$sg" = "list" ] && ok "Endpoint suggestions (liste scorée, déterministe)" || ko "Suggestions ($sg)"

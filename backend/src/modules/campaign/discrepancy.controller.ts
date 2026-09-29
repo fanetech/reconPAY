@@ -65,6 +65,19 @@ export class DiscrepancyController {
   }
 
   /**
+   * Suggestion d'ajustement FEES à partir des cas déjà résolus pour le même
+   * partenaire — aide au remplissage, jamais appliquée automatiquement
+   * (RG-10) : renvoie `null` si aucun précédent suffisamment proche.
+   */
+  @Get(':id/suggest-adjustment')
+  suggestAdjustment(
+    @Param('campaignId') campaignId: string,
+    @Param('id') id: string,
+  ) {
+    return this.service.suggestFeeAdjustment(campaignId, id);
+  }
+
+  /**
    * Déclenchement manuel de l'escalade auto (RG-09), en plus du cron horaire
    * — même logique que `alerts/run` pour les seuils : démontrable sans
    * attendre, idempotent (un écart déjà escaladé ne l'est pas deux fois).
