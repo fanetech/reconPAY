@@ -256,6 +256,32 @@ sugOcc=$(echo "$sug" | jq_get occurrences)
 docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name='E2E fees';" >/dev/null 2>&1
 rm -f /tmp/e2e_fees_left.csv /tmp/e2e_fees_right.csv
 
+echo "════════ 4f. TABLEAU DE BORD MINI + EXPORT FILTRÉ + FILTRE CANAL ════════"
+# Réutilise CID (campagne principale) : déjà des écarts OPEN/IN_PROGRESS/RESOLVED
+# des sections précédentes, de quoi peupler un résumé non trivial.
+sm=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/discrepancies/summary")
+smOpen=$(echo "$sm" | jq_get open)
+awk "BEGIN{exit !($smOpen>=0)}" 2>/dev/null && ok "Résumé: champ open présent ($smOpen)" || ko "Résumé open ($sm)"
+smHasAge=$(echo "$sm" | python3 -c 'import sys,json;print("avgAgeDays" in json.load(sys.stdin))')
+[ "$smHasAge" = "True" ] && ok "Résumé: âge moyen exposé" || ko "Résumé avgAgeDays absent"
+
+# Export filtré (CSV) : uniquement les écarts RESOLVED de CID, colonnes de workflow.
+csv=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/discrepancies/export.csv?status=RESOLVED")
+csvHeader=$(echo "$csv" | head -1)
+echo "$csvHeader" | grep -q "VALIDE_PAR" && ok "Export filtré: colonnes de workflow (VALIDE_PAR)" || ko "Export filtré en-tête ($csvHeader)"
+csvLines=$(echo "$csv" | tail -n +2 | grep -c .)
+resolvedCount=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/discrepancies?status=RESOLVED" | python3 -c 'import sys,json;print(json.load(sys.stdin)["total"])')
+[ "$csvLines" = "$resolvedCount" ] && ok "Export filtré: $csvLines ligne(s), cohérent avec le filtre statut ($resolvedCount)" || ko "Export filtré lignes ($csvLines vs $resolvedCount)"
+
+# Filtre par canal (catégorie) sur la liste des écarts.
+catAny=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/discrepancies" | python3 -c 'import sys,json;d=json.load(sys.stdin)["items"];print(next((x["left"]["category"] for x in d if x.get("left") and x["left"].get("category")), next((x["right"]["category"] for x in d if x.get("right") and x["right"].get("category")), "")))')
+if [ -n "$catAny" ]; then
+  byCat=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/discrepancies?category=$catAny" | python3 -c 'import sys,json;print(json.load(sys.stdin)["total"])')
+  awk "BEGIN{exit !($byCat>=1)}" 2>/dev/null && ok "Filtre par canal ($catAny): $byCat écart(s)" || ko "Filtre canal ($byCat)"
+else
+  ko "Filtre par canal: aucune catégorie exploitable sur les écarts existants"
+fi
+
 echo "════════ 5. SUGGESTIONS PAR SIMILARITÉ ════════"
 sg=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/match/suggestions" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("list" if isinstance(d,list) else "err")')
 [ "$sg" = "list" ] && ok "Endpoint suggestions (liste scorée, déterministe)" || ko "Suggestions ($sg)"

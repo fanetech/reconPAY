@@ -12,6 +12,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { toCsv, toExcel } from './export.util';
 import {
   BatchActionDto,
   DiscardDto,
@@ -74,19 +75,29 @@ export class DiscrepancyService {
    * on résout d'abord les id des lignes dont la référence correspond, puis
    * on filtre les écarts sur ces id des deux côtés.
    */
-  async list(
+  /**
+   * Construit le `where` commun à `list()` et aux exports filtrés : mêmes
+   * critères, pour que l'export « ce que j'ai sous les yeux » corresponde
+   * réellement à ce que l'écran affichait. `null` signale un critère résolu
+   * sur `LedgerEntry` (référence/catégorie) qui n'a trouvé aucune ligne —
+   * distinct d'un `where` vide, qui renverrait tout.
+   */
+  private async buildWhere(
     campaignId: string,
     status?: DiscrepancyStatus,
-    page = 1,
-    pageSize = 30,
     ref?: string,
     type?: DiscrepancyType,
-  ) {
+    category?: string,
+  ): Promise<Prisma.CampaignDiscrepancyWhereInput | null> {
     const where: Prisma.CampaignDiscrepancyWhereInput = {
       campaignId,
       ...(status ? { status } : {}),
       ...(type ? { type } : {}),
     };
+    // Chaque critère résolu sur `LedgerEntry` (référence, catégorie) produit
+    // son propre OR gauche/droite ; les combiner directement écraserait le
+    // premier, d'où une liste d'AND plutôt qu'un unique champ `OR`.
+    const and: Prisma.CampaignDiscrepancyWhereInput[] = [];
 
     const trimmedRef = ref?.trim();
     if (trimmedRef) {
@@ -95,12 +106,36 @@ export class DiscrepancyService {
         select: { id: true },
       });
       const ids = entries.map((e) => e.id);
-      // Aucune ligne ne correspond : aucun écart ne peut correspondre non
-      // plus — un OR vide renverrait tout, à éviter explicitement.
-      if (ids.length === 0) {
-        return { items: [], total: 0, page: Math.max(page, 1), pageSize };
-      }
-      where.OR = [{ leftEntryId: { in: ids } }, { rightEntryId: { in: ids } }];
+      if (ids.length === 0) return null;
+      and.push({ OR: [{ leftEntryId: { in: ids } }, { rightEntryId: { in: ids } }] });
+    }
+
+    if (category) {
+      const entries = await this.prisma.ledgerEntry.findMany({
+        where: { campaignId, category },
+        select: { id: true },
+      });
+      const ids = entries.map((e) => e.id);
+      if (ids.length === 0) return null;
+      and.push({ OR: [{ leftEntryId: { in: ids } }, { rightEntryId: { in: ids } }] });
+    }
+
+    if (and.length > 0) where.AND = and;
+    return where;
+  }
+
+  async list(
+    campaignId: string,
+    status?: DiscrepancyStatus,
+    page = 1,
+    pageSize = 30,
+    ref?: string,
+    type?: DiscrepancyType,
+    category?: string,
+  ) {
+    const where = await this.buildWhere(campaignId, status, ref, type, category);
+    if (where === null) {
+      return { items: [], total: 0, page: Math.max(page, 1), pageSize };
     }
 
     const take = Math.min(Math.max(pageSize, 1), 200);
@@ -122,6 +157,81 @@ export class DiscrepancyService {
       page: Math.max(page, 1),
       pageSize: take,
     };
+  }
+
+  /**
+   * Export CSV/Excel scopé au filtre courant de l'écran (statut, type,
+   * canal, référence) — distinct de l'export non filtré de « Écarts
+   * détectés » (`MatchService.exportDiscrepancies`, toute la campagne).
+   * Ici l'intérêt est le workflow : qui a pris en charge, proposé, validé.
+   */
+  private async filteredTable(
+    campaignId: string,
+    status?: DiscrepancyStatus,
+    ref?: string,
+    type?: DiscrepancyType,
+    category?: string,
+  ): Promise<{ header: string[]; rows: (string | number)[][] }> {
+    const where = await this.buildWhere(campaignId, status, ref, type, category);
+    const discrepancies = where === null
+      ? []
+      : await this.prisma.campaignDiscrepancy.findMany({
+          where,
+          orderBy: { updatedAt: 'desc' },
+        });
+    const data = await this.enrichDiscrepancies(discrepancies);
+
+    const header = [
+      'TYPE',
+      'STATUT',
+      'REF_GAUCHE',
+      'MONTANT_GAUCHE',
+      'REF_DROITE',
+      'MONTANT_DROITE',
+      'ECART_MONTANT',
+      'JUSTIFICATION',
+      'PRIS_EN_CHARGE_PAR',
+      'PROPOSE_PAR',
+      'VALIDE_PAR',
+      'MISE_A_JOUR',
+    ];
+    const rows = data.map((d) => [
+      d.type,
+      d.status,
+      d.left?.externalRef ?? '',
+      d.left ? Number(d.left.amount) : '',
+      d.right?.externalRef ?? '',
+      d.right ? Number(d.right.amount) : '',
+      d.amountGap !== null && d.amountGap !== undefined ? Number(d.amountGap) : '',
+      d.comment ?? '',
+      d.assignedTo ?? '',
+      d.resolvedBy ?? '',
+      d.validatedBy ?? '',
+      d.updatedAt.toISOString(),
+    ]);
+    return { header, rows };
+  }
+
+  async exportFilteredCsv(
+    campaignId: string,
+    status?: DiscrepancyStatus,
+    ref?: string,
+    type?: DiscrepancyType,
+    category?: string,
+  ): Promise<string> {
+    const { header, rows } = await this.filteredTable(campaignId, status, ref, type, category);
+    return toCsv(header, rows);
+  }
+
+  async exportFilteredExcel(
+    campaignId: string,
+    status?: DiscrepancyStatus,
+    ref?: string,
+    type?: DiscrepancyType,
+    category?: string,
+  ): Promise<Buffer> {
+    const { header, rows } = await this.filteredTable(campaignId, status, ref, type, category);
+    return toExcel('Traitement des écarts', header, rows);
   }
 
   /**
@@ -188,6 +298,54 @@ export class DiscrepancyService {
     const out: Record<string, number> = {};
     for (const r of rows) out[r.type] = r._count;
     return out;
+  }
+
+  /**
+   * Mini tableau de bord du traitement des écarts : de quoi juger l'état de
+   * la file sans ouvrir chaque onglet. `avgAgeDays` porte sur les écarts
+   * encore actifs (OPEN/IN_PROGRESS) — un écart clôturé n'a plus d'âge qui
+   * compte pour la charge de travail restante. `staleToAdjust` compte les
+   * propositions en attente de validation depuis plus de `staleDays` (7 par
+   * défaut) : un ajustement qui traîne en validation est un signal différent
+   * d'un écart qui traîne en instruction, d'où un seuil dédié plutôt que de
+   * réutiliser `discrepancy.escalation.afterHours`.
+   */
+  async summary(
+    campaignId: string,
+    staleDays = 7,
+  ): Promise<{
+    open: number;
+    avgAgeDays: number | null;
+    staleToAdjust: number;
+  }> {
+    const active = await this.prisma.campaignDiscrepancy.findMany({
+      where: {
+        campaignId,
+        status: { in: [DiscrepancyStatus.OPEN, DiscrepancyStatus.IN_PROGRESS] },
+      },
+      select: { updatedAt: true },
+    });
+    const avgAgeDays =
+      active.length === 0
+        ? null
+        : active.reduce((sum, d) => sum + (Date.now() - d.updatedAt.getTime()), 0) /
+          active.length /
+          86_400_000;
+
+    const staleThreshold = new Date(Date.now() - staleDays * 86_400_000);
+    const staleToAdjust = await this.prisma.campaignDiscrepancy.count({
+      where: {
+        campaignId,
+        status: DiscrepancyStatus.TO_ADJUST,
+        updatedAt: { lt: staleThreshold },
+      },
+    });
+
+    return {
+      open: active.length,
+      avgAgeDays: avgAgeDays === null ? null : Math.round(avgAgeDays * 10) / 10,
+      staleToAdjust,
+    };
   }
 
   /**

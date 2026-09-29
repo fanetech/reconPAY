@@ -24,8 +24,10 @@ const BACKEND_URL =
 
 export default async function CampaignDetailPage({
   params,
+  searchParams,
 }: {
   params: { id: string };
+  searchParams: { tab?: string; subtab?: string; category?: string };
 }) {
   const res = await fetch(`${BACKEND_URL}/api/campaigns/${params.id}`, {
     headers: { cookie: cookies().toString() },
@@ -63,7 +65,7 @@ export default async function CampaignDetailPage({
           {c.category && <Badge variant="muted">{c.category}</Badge>}
         </div>
 
-        <Tabs defaultValue="rules">
+        <Tabs defaultValue={searchParams.tab ?? 'rules'}>
           <TabsList>
             <TabsTrigger value="sources">Sources</TabsTrigger>
             <TabsTrigger value="match">Rapprochement</TabsTrigger>
@@ -88,6 +90,8 @@ export default async function CampaignDetailPage({
               campaignId={c.id}
               role={user!.role}
               userId={user!.userId}
+              defaultSubTab={searchParams.subtab}
+              defaultCategory={searchParams.category}
             />
           </TabsContent>
           <TabsContent value="settlements">

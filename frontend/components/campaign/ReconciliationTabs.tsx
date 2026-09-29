@@ -22,10 +22,17 @@ export function ReconciliationTabs({
   campaignId,
   role,
   userId,
+  defaultSubTab,
+  defaultCategory,
 }: {
   campaignId: string;
   role: Role;
   userId: string;
+  /** Sous-onglet initial (ex. "workflow"), porté par ?subtab= — raccourci
+      depuis une alerte de canal. */
+  defaultSubTab?: string;
+  /** Catégorie/canal à pré-filtrer à l'ouverture de « Traitement des écarts ». */
+  defaultCategory?: string;
 }) {
   // Incrémenté après un run réussi, pour que la liste des écarts (dans
   // l'onglet actif ou non) se recharge — le run recalcule tout le registre.
@@ -38,7 +45,7 @@ export function ReconciliationTabs({
         onRunComplete={() => setRefreshKey((k) => k + 1)}
       />
 
-      <Tabs defaultValue="detected">
+      <Tabs defaultValue={defaultSubTab ?? 'detected'}>
         <TabsList>
           <TabsTrigger value="detected">Écarts détectés</TabsTrigger>
           <TabsTrigger value="workflow">Traitement des écarts</TabsTrigger>
@@ -51,7 +58,12 @@ export function ReconciliationTabs({
         <TabsContent value="workflow">
           {/* Traitement des écarts : proposition d'ajustement puis validation
               par un superviseur (RG-06/RG-07). */}
-          <DiscrepancyWorkflow campaignId={campaignId} role={role} userId={userId} />
+          <DiscrepancyWorkflow
+            campaignId={campaignId}
+            role={role}
+            userId={userId}
+            initialCategory={defaultCategory}
+          />
         </TabsContent>
         <TabsContent value="manual">
           {/* Appariement manuel + suggestions par similarité sur les lignes non résolues. */}

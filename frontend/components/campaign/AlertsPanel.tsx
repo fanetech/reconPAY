@@ -409,7 +409,7 @@ export function AlertsPanel({
         );
       })}
 
-      <AlertDetailDialog alert={detail} onClose={() => setDetail(null)} />
+      <AlertDetailDialog alert={detail} campaignId={campaignId} onClose={() => setDetail(null)} />
     </div>
   );
 }

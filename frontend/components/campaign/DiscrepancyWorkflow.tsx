@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { CircleSlash, Hand, Loader2, RefreshCw, Search, ShieldAlert, X } from 'lucide-react';
+import { CircleSlash, Download, Hand, Loader2, RefreshCw, Search, ShieldAlert, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PaginationBar } from '@/components/pagination-bar';
@@ -136,10 +136,13 @@ export function DiscrepancyWorkflow({
   campaignId,
   role,
   userId,
+  initialCategory,
 }: {
   campaignId: string;
   role: Role;
   userId: string;
+  /** Pré-filtre au montage — raccourci depuis l'alerte d'un canal. */
+  initialCategory?: string;
 }) {
   const [items, setItems] = useState<Discrepancy[]>([]);
   const [status, setStatus] = useState(ALL);
@@ -198,6 +201,26 @@ export function DiscrepancyWorkflow({
     if (res.ok) setTypeCounts(await res.json());
   }, [campaignId]);
 
+  // Filtre par canal (catégorie), pré-rempli depuis le raccourci d'une
+  // alerte de canal — l'utilisateur peut l'effacer ensuite comme les autres.
+  const [categoryFilter, setCategoryFilter] = useState<string | null>(
+    initialCategory ?? null,
+  );
+
+  // Mini tableau de bord : de quoi juger l'état de la file sans ouvrir
+  // chaque onglet un par un.
+  const [summary, setSummary] = useState<{
+    open: number;
+    avgAgeDays: number | null;
+    staleToAdjust: number;
+  } | null>(null);
+  const loadSummary = useCallback(async () => {
+    const res = await fetch(`/api/backend/campaigns/${campaignId}/discrepancies/summary`, {
+      cache: 'no-store',
+    });
+    if (res.ok) setSummary(await res.json());
+  }, [campaignId]);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -208,6 +231,7 @@ export function DiscrepancyWorkflow({
       if (status !== ALL) params.set('status', status);
       if (search) params.set('ref', search);
       if (typeFilter) params.set('type', typeFilter);
+      if (categoryFilter) params.set('category', categoryFilter);
       const res = await fetch(
         `/api/backend/campaigns/${campaignId}/discrepancies?${params}`,
         { cache: 'no-store' },
@@ -221,13 +245,14 @@ export function DiscrepancyWorkflow({
     } finally {
       setLoading(false);
     }
-  }, [campaignId, status, page, search, typeFilter]);
+  }, [campaignId, status, page, search, typeFilter, categoryFilter]);
 
   useEffect(() => {
     void load();
     void loadCounts();
     void loadTypeCounts();
-  }, [load, loadCounts, loadTypeCounts]);
+    void loadSummary();
+  }, [load, loadCounts, loadTypeCounts, loadSummary]);
 
   // Changer de type revient à la première page, comme pour le statut.
   useEffect(() => {
@@ -278,6 +303,9 @@ export function DiscrepancyWorkflow({
         setForm(null);
         setSuggestion(null);
         await load();
+        await loadCounts();
+        await loadTypeCounts();
+        await loadSummary();
       }
     } finally {
       setBusyId(null);
@@ -349,6 +377,7 @@ export function DiscrepancyWorkflow({
       await load();
       await loadCounts();
       await loadTypeCounts();
+      await loadSummary();
     } finally {
       setBatchBusy(false);
     }
@@ -366,6 +395,16 @@ export function DiscrepancyWorkflow({
   const selectedTiming = [...selected].filter((id) => timingIds.includes(id)).length;
   const selectedDiscard = [...selected].filter((id) => discardableIds.includes(id)).length;
 
+  // Export scopé au filtre courant de l'écran — reflète ce qui est
+  // effectivement affiché (statut, type, canal, référence), pas toute la
+  // campagne (cet export-là existe déjà sur « Écarts détectés »).
+  const exportParams = new URLSearchParams();
+  if (status !== ALL) exportParams.set('status', status);
+  if (typeFilter) exportParams.set('type', typeFilter);
+  if (categoryFilter) exportParams.set('category', categoryFilter);
+  if (search) exportParams.set('ref', search);
+  const exportQuery = exportParams.toString() ? `?${exportParams}` : '';
+
   return (
     <Card>
       <CardHeader className="space-y-3">
@@ -377,14 +416,34 @@ export function DiscrepancyWorkflow({
               validé par un superviseur, qui ne peut pas valider le sien.
             </p>
           </div>
-          <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-            {loading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <RefreshCw className="h-4 w-4" />
+          <div className="flex flex-wrap gap-2">
+            {total > 0 && (
+              <>
+                <Button variant="outline" size="sm" asChild>
+                  <a
+                    href={`/api/backend/campaigns/${campaignId}/discrepancies/export.csv${exportQuery}`}
+                  >
+                    <Download className="h-4 w-4" /> CSV
+                  </a>
+                </Button>
+                <Button variant="outline" size="sm" asChild>
+                  <a
+                    href={`/api/backend/campaigns/${campaignId}/discrepancies/export.xlsx${exportQuery}`}
+                  >
+                    <Download className="h-4 w-4" /> Excel
+                  </a>
+                </Button>
+              </>
             )}
-            Actualiser
-          </Button>
+            <Button variant="outline" size="sm" onClick={load} disabled={loading}>
+              {loading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="h-4 w-4" />
+              )}
+              Actualiser
+            </Button>
+          </div>
         </div>
         <Tabs value={status} onValueChange={setStatus}>
           <TabsList className="flex-wrap">
@@ -405,6 +464,24 @@ export function DiscrepancyWorkflow({
             })}
           </TabsList>
         </Tabs>
+        {/* Filtre par canal, actif quand on arrive depuis le raccourci d'une
+            alerte de canal (failureRateByCategory) — visible et effaçable
+            comme n'importe quel autre filtre. */}
+        {categoryFilter && (
+          <div className="flex items-center gap-1.5 text-xs">
+            <span className="text-muted-foreground">Canal :</span>
+            <span className="rounded-full border border-primary/30 bg-primary/5 px-2 py-0.5 font-medium text-primary">
+              {categoryFilter}
+            </span>
+            <button
+              type="button"
+              onClick={() => setCategoryFilter(null)}
+              className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            >
+              Effacer
+            </button>
+          </div>
+        )}
         {/* Regroupement par type, sur les écarts encore à traiter : repère
             un incident récurrent (ex. beaucoup de TIMING du même partenaire)
             et filtre la liste dessus en un clic. */}
@@ -463,6 +540,35 @@ export function DiscrepancyWorkflow({
       </CardHeader>
 
       <CardContent className="space-y-3">
+        {/* Mini tableau de bord : juger l'état de la file sans ouvrir
+            chaque onglet un par un. */}
+        {summary && (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <div className="rounded-lg border p-3">
+              <div className="text-xs text-muted-foreground">Écarts à traiter</div>
+              <div className="text-2xl font-semibold tabular-nums">{summary.open}</div>
+            </div>
+            <div className="rounded-lg border p-3">
+              <div className="text-xs text-muted-foreground">Âge moyen</div>
+              <div className="text-2xl font-semibold tabular-nums">
+                {summary.avgAgeDays === null ? '—' : `${summary.avgAgeDays} j`}
+              </div>
+            </div>
+            <div className="rounded-lg border p-3">
+              <div className="text-xs text-muted-foreground">
+                Ajustements en attente &gt; 7 j
+              </div>
+              <div
+                className={`text-2xl font-semibold tabular-nums ${
+                  summary.staleToAdjust > 0 ? 'text-amber-600 dark:text-amber-400' : ''
+                }`}
+              >
+                {summary.staleToAdjust}
+              </div>
+            </div>
+          </div>
+        )}
+
         {canTreat && selectableIds.length > 0 && (
           <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/30 px-4 py-3">
             <label className="flex cursor-pointer items-center gap-2 text-sm">

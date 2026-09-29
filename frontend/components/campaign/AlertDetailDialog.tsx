@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, Search, X } from 'lucide-react';
+import Link from 'next/link';
+import { ArrowRight, Loader2, Search, X } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -89,9 +90,11 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
  */
 export function AlertDetailDialog({
   alert,
+  campaignId,
   onClose,
 }: {
   alert: AlertDetail | null;
+  campaignId: string;
   onClose: () => void;
 }) {
   const [entries, setEntries] = useState<AlertEntry[]>([]);
@@ -183,6 +186,18 @@ export function AlertDetailDialog({
           <Row label="Détectée le">{formatDate(alert.detectedAt)}</Row>
           {alert.note && <Row label="Note d'investigation">{alert.note}</Row>}
         </div>
+
+        {/* Raccourci vers les écarts du canal concerné : un taux d'échec
+            élevé se résout en traitant les écarts, pas en relisant l'alerte. */}
+        {alert.scope === 'CHANNEL' && (
+          <Link
+            href={`/campaigns/${campaignId}?tab=match&subtab=workflow&category=${encodeURIComponent(String(ctx.category ?? alert.targetId))}`}
+            className="flex w-fit items-center gap-1.5 text-sm text-primary hover:underline"
+          >
+            Voir les écarts du canal {String(ctx.category ?? alert.targetId)}
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        )}
 
         {/* Les lignes du registre à l'origine de l'alerte. */}
         <div className="space-y-3">

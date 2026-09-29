@@ -5,8 +5,10 @@ import {
   Param,
   Post,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import { Response } from 'express';
 import { DiscrepancyStatus, DiscrepancyType, Role } from '@prisma/client';
 import { DiscrepancyService } from './discrepancy.service';
 import {
@@ -43,6 +45,7 @@ export class DiscrepancyController {
     @Query('pageSize') pageSize?: string,
     @Query('ref') ref?: string,
     @Query('type') type?: DiscrepancyType,
+    @Query('category') category?: string,
   ) {
     return this.service.list(
       campaignId,
@@ -51,6 +54,7 @@ export class DiscrepancyController {
       pageSize ? Number(pageSize) : undefined,
       ref,
       type,
+      category,
     );
   }
 
@@ -59,9 +63,58 @@ export class DiscrepancyController {
     return this.service.counts(campaignId);
   }
 
+  /**
+   * Export CSV/Excel scopé au filtre courant de l'écran de traitement
+   * (statut, type, canal, référence) — distinct de l'export non filtré de
+   * « Écarts détectés » : colonnes centrées sur le workflow (qui a pris en
+   * charge, proposé, validé).
+   */
+  @Audit('DISCREPANCY_EXPORT_FILTERED', 'CampaignDiscrepancy')
+  @Get('export.csv')
+  async exportCsv(
+    @Param('campaignId') campaignId: string,
+    @Res() res: Response,
+    @Query('status') status?: DiscrepancyStatus,
+    @Query('ref') ref?: string,
+    @Query('type') type?: DiscrepancyType,
+    @Query('category') category?: string,
+  ) {
+    const csv = await this.service.exportFilteredCsv(campaignId, status, ref, type, category);
+    res.set({
+      'Content-Type': 'text/csv',
+      'Content-Disposition': 'attachment; filename="traitement-ecarts.csv"',
+    });
+    res.send(csv);
+  }
+
+  @Audit('DISCREPANCY_EXPORT_FILTERED', 'CampaignDiscrepancy')
+  @Get('export.xlsx')
+  async exportExcel(
+    @Param('campaignId') campaignId: string,
+    @Res() res: Response,
+    @Query('status') status?: DiscrepancyStatus,
+    @Query('ref') ref?: string,
+    @Query('type') type?: DiscrepancyType,
+    @Query('category') category?: string,
+  ) {
+    const buffer = await this.service.exportFilteredExcel(campaignId, status, ref, type, category);
+    res.set({
+      'Content-Type':
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': 'attachment; filename="traitement-ecarts.xlsx"',
+    });
+    res.send(buffer);
+  }
+
   @Get('counts-by-type')
   countsByType(@Param('campaignId') campaignId: string) {
     return this.service.countsByType(campaignId);
+  }
+
+  /** Mini tableau de bord du traitement des écarts (charge, âge moyen, propositions en souffrance). */
+  @Get('summary')
+  summary(@Param('campaignId') campaignId: string) {
+    return this.service.summary(campaignId);
   }
 
   /**
