@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, RefreshCw, Search, ShieldAlert, X } from 'lucide-react';
+import { CircleSlash, Hand, Loader2, RefreshCw, Search, ShieldAlert, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PaginationBar } from '@/components/pagination-bar';
@@ -110,6 +110,21 @@ const STATUS_FILTERS: Array<{ value: string; label: string }> = [
 ];
 
 /**
+ * Écarts éligibles à chaque action de lot — reflète exactement les mêmes
+ * conditions que `DiscrepancyService.batchAction` côté serveur : la
+ * sélection en lot ne doit jamais laisser croire qu'une ligne sera traitée
+ * quand le serveur l'ignorerait (`skipped`). FEES (ajustement chiffré) n'a
+ * volontairement pas d'entrée ici : ce geste reste toujours ligne par ligne
+ * (RG-06/07).
+ */
+const BATCH_ELIGIBLE: Record<'take' | 'discard' | 'validate-timing', (d: Discrepancy) => boolean> = {
+  take: (d) => d.status === 'OPEN',
+  'validate-timing': (d) =>
+    d.type === 'TIMING' && (d.status === 'OPEN' || d.status === 'IN_PROGRESS'),
+  discard: (d) => d.status !== 'RESOLVED' && d.status !== 'DISCARDED',
+};
+
+/**
  * Traitement des écarts et validation des ajustements financiers.
  *
  * Un ajustement financier acte qu'un écart de montant est justifié et clôture
@@ -145,6 +160,37 @@ export function DiscrepancyWorkflow({
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
 
+  // Sélection pour l'action en lot (page courante uniquement — cohérent
+  // avec la pagination, pas de sélection "toutes pages").
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchMsg, setBatchMsg] = useState<string | null>(null);
+  // Justification commune, saisie une fois avant de confirmer un écart en lot.
+  const [batchDiscardNote, setBatchDiscardNote] = useState<string | null>(null);
+
+  // Compteurs par statut pour les onglets — évite de devoir ouvrir chaque
+  // filtre pour savoir où se trouve le travail en attente.
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const loadCounts = useCallback(async () => {
+    const res = await fetch(`/api/backend/campaigns/${campaignId}/discrepancies/counts`, {
+      cache: 'no-store',
+    });
+    if (res.ok) setCounts(await res.json());
+  }, [campaignId]);
+
+  // Regroupement par type (sur les écarts encore à traiter) : un incident
+  // récurrent — 40 TIMING du même partenaire — se repère d'un coup d'œil et
+  // se filtre en un clic, plutôt qu'en parcourant les pages une à une.
+  const [typeCounts, setTypeCounts] = useState<Record<string, number>>({});
+  const [typeFilter, setTypeFilter] = useState<string | null>(null);
+  const loadTypeCounts = useCallback(async () => {
+    const res = await fetch(
+      `/api/backend/campaigns/${campaignId}/discrepancies/counts-by-type`,
+      { cache: 'no-store' },
+    );
+    if (res.ok) setTypeCounts(await res.json());
+  }, [campaignId]);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -154,6 +200,7 @@ export function DiscrepancyWorkflow({
       });
       if (status !== ALL) params.set('status', status);
       if (search) params.set('ref', search);
+      if (typeFilter) params.set('type', typeFilter);
       const res = await fetch(
         `/api/backend/campaigns/${campaignId}/discrepancies?${params}`,
         { cache: 'no-store' },
@@ -162,15 +209,24 @@ export function DiscrepancyWorkflow({
         const d = await res.json();
         setItems(d.items);
         setTotal(d.total);
+        setSelected(new Set());
       }
     } finally {
       setLoading(false);
     }
-  }, [campaignId, status, page, search]);
+  }, [campaignId, status, page, search, typeFilter]);
 
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadCounts();
+    void loadTypeCounts();
+  }, [load, loadCounts, loadTypeCounts]);
+
+  // Changer de type revient à la première page, comme pour le statut.
+  useEffect(() => {
+    setPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typeFilter]);
 
   // Changer de filtre revient à la première page : la page 3 du filtre
   // précédent n'a plus de sens pour un nouveau filtre.
@@ -220,8 +276,59 @@ export function DiscrepancyWorkflow({
     }
   }
 
+  function toggleSelected(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  /** Applique une même action mécanique à la sélection courante. */
+  async function runBatch(
+    action: 'take' | 'discard' | 'validate-timing',
+    comment?: string,
+  ): Promise<void> {
+    const ids = items.filter(BATCH_ELIGIBLE[action]).filter((d) => selected.has(d.id)).map((d) => d.id);
+    if (ids.length === 0) return;
+    setBatchBusy(true);
+    setBatchMsg(null);
+    try {
+      const res = await fetch(`/api/backend/campaigns/${campaignId}/discrepancies/batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids, action, ...(comment ? { comment } : {}) }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setBatchMsg(
+          `${d.updated} écart(s) traité(s)` +
+            (d.skipped > 0 ? `, ${d.skipped} ignoré(s) (statut incompatible).` : '.'),
+        );
+        setBatchDiscardNote(null);
+      } else {
+        setBatchMsg(Array.isArray(d.message) ? d.message.join(' ') : d.message ?? 'Action refusée.');
+      }
+      await load();
+      await loadCounts();
+      await loadTypeCounts();
+    } finally {
+      setBatchBusy(false);
+    }
+  }
+
   const canTreat = role === 'ANALYST' || role === 'SUPERVISOR';
   const isSupervisor = role === 'SUPERVISOR';
+
+  const takeableIds = items.filter(BATCH_ELIGIBLE.take).map((d) => d.id);
+  const timingIds = items.filter(BATCH_ELIGIBLE['validate-timing']).map((d) => d.id);
+  const discardableIds = items.filter(BATCH_ELIGIBLE.discard).map((d) => d.id);
+  const selectableIds = [...new Set([...takeableIds, ...timingIds, ...discardableIds])];
+  const allSelected = selectableIds.length > 0 && selected.size === selectableIds.length;
+  const selectedTake = [...selected].filter((id) => takeableIds.includes(id)).length;
+  const selectedTiming = [...selected].filter((id) => timingIds.includes(id)).length;
+  const selectedDiscard = [...selected].filter((id) => discardableIds.includes(id)).length;
 
   return (
     <Card>
@@ -245,13 +352,56 @@ export function DiscrepancyWorkflow({
         </div>
         <Tabs value={status} onValueChange={setStatus}>
           <TabsList className="flex-wrap">
-            {STATUS_FILTERS.map((f) => (
-              <TabsTrigger key={f.value} value={f.value}>
-                {f.label}
-              </TabsTrigger>
-            ))}
+            {STATUS_FILTERS.map((f) => {
+              const n = f.value === ALL
+                ? Object.values(counts).reduce((a, b) => a + b, 0)
+                : (counts[f.value] ?? 0);
+              return (
+                <TabsTrigger key={f.value} value={f.value}>
+                  {f.label}
+                  {n > 0 && (
+                    <span className="ml-1.5 rounded-full bg-muted-foreground/15 px-1.5 text-xs tabular-nums">
+                      {n}
+                    </span>
+                  )}
+                </TabsTrigger>
+              );
+            })}
           </TabsList>
         </Tabs>
+        {/* Regroupement par type, sur les écarts encore à traiter : repère
+            un incident récurrent (ex. beaucoup de TIMING du même partenaire)
+            et filtre la liste dessus en un clic. */}
+        {Object.keys(typeCounts).length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-muted-foreground">Par type (à traiter) :</span>
+            {Object.entries(typeCounts)
+              .sort((a, b) => b[1] - a[1])
+              .map(([t, n]) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setTypeFilter(typeFilter === t ? null : t)}
+                  className={`rounded-full border px-2 py-0.5 text-xs transition-colors ${
+                    typeFilter === t
+                      ? 'border-primary bg-primary/10 font-medium text-primary'
+                      : 'border-muted-foreground/20 text-muted-foreground hover:border-muted-foreground/40'
+                  }`}
+                >
+                  <DiscrepancyTypeBadge type={t} /> <span className="tabular-nums">{n}</span>
+                </button>
+              ))}
+            {typeFilter && (
+              <button
+                type="button"
+                onClick={() => setTypeFilter(null)}
+                className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+              >
+                Effacer
+              </button>
+            )}
+          </div>
+        )}
         {/* Recherche d'une transaction précise parmi les écarts : « cette
             référence est-elle en attente de traitement ? ». Cherche des deux
             côtés (gauche/droite), indépendamment du filtre de statut. */}
@@ -277,6 +427,97 @@ export function DiscrepancyWorkflow({
       </CardHeader>
 
       <CardContent className="space-y-3">
+        {canTreat && selectableIds.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/30 px-4 py-3">
+            <label className="flex cursor-pointer items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="h-4 w-4 cursor-pointer accent-primary"
+                checked={allSelected}
+                onChange={() =>
+                  setSelected(allSelected ? new Set() : new Set(selectableIds))
+                }
+              />
+              Tout sélectionner (page courante)
+            </label>
+
+            {selected.size > 0 && (
+              <>
+                <span className="text-sm font-medium">{selected.size} sélectionné(s)</span>
+                <div className="flex flex-wrap gap-2">
+                  {selectedTake > 0 && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={batchBusy}
+                      onClick={() => runBatch('take')}
+                    >
+                      {batchBusy ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Hand className="h-3.5 w-3.5" />
+                      )}
+                      Prendre en charge ({selectedTake})
+                    </Button>
+                  )}
+                  {selectedTiming > 0 && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={batchBusy}
+                      onClick={() => runBatch('validate-timing')}
+                    >
+                      Valider le délai ({selectedTiming})
+                    </Button>
+                  )}
+                  {selectedDiscard > 0 && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={batchBusy}
+                      className="text-muted-foreground"
+                      onClick={() => setBatchDiscardNote(batchDiscardNote ?? '')}
+                    >
+                      <CircleSlash className="h-3.5 w-3.5" />
+                      Écarter ({selectedDiscard})
+                    </Button>
+                  )}
+                </div>
+              </>
+            )}
+
+            {batchDiscardNote !== null && selectedDiscard > 0 && (
+              <div className="w-full space-y-2 border-t pt-3">
+                <p className="text-sm">
+                  Écarter {selectedDiscard} écart(s) comme non fondés, avec une
+                  justification commune :
+                </p>
+                <Input
+                  value={batchDiscardNote}
+                  onChange={(e) => setBatchDiscardNote(e.target.value)}
+                  placeholder="Justification (5 caractères minimum)…"
+                />
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="ghost" onClick={() => setBatchDiscardNote(null)}>
+                    Annuler
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={batchBusy || batchDiscardNote.trim().length < 5}
+                    onClick={() => runBatch('discard', batchDiscardNote.trim())}
+                  >
+                    Confirmer
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {batchMsg && (
+              <p className="w-full text-sm text-muted-foreground">{batchMsg}</p>
+            )}
+          </div>
+        )}
+
         {error && (
           <p className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
@@ -288,6 +529,7 @@ export function DiscrepancyWorkflow({
           <Table>
             <TableHeader>
               <TableRow>
+                {canTreat && <TableHead className="w-8" />}
                 <TableHead>Type</TableHead>
                 <TableHead>Transaction (gauche)</TableHead>
                 <TableHead>Contrepartie (droite)</TableHead>
@@ -309,8 +551,23 @@ export function DiscrepancyWorkflow({
                 const instructing =
                   d.status === 'OPEN' || d.status === 'IN_PROGRESS';
 
+                const selectable = selectableIds.includes(d.id);
+
                 return (
                   <TableRow key={d.id}>
+                    {canTreat && (
+                      <TableCell>
+                        {selectable && (
+                          <input
+                            type="checkbox"
+                            className="h-4 w-4 cursor-pointer accent-primary"
+                            checked={selected.has(d.id)}
+                            onChange={() => toggleSelected(d.id)}
+                            aria-label="Sélectionner cet écart"
+                          />
+                        )}
+                      </TableCell>
+                    )}
                     <TableCell>
                       <DiscrepancyTypeBadge type={d.type} />
                     </TableCell>
@@ -526,7 +783,7 @@ export function DiscrepancyWorkflow({
               {!loading && items.length === 0 && (
                 <TableRow>
                   <TableCell
-                    colSpan={8}
+                    colSpan={canTreat ? 9 : 8}
                     className="py-8 text-center text-sm text-muted-foreground"
                   >
                     {search

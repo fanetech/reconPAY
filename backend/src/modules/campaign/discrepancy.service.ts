@@ -5,9 +5,15 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { CampaignDiscrepancy, DiscrepancyStatus, Prisma } from '@prisma/client';
+import {
+  CampaignDiscrepancy,
+  DiscrepancyStatus,
+  DiscrepancyType,
+  Prisma,
+} from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
+  BatchActionDto,
   DiscardDto,
   EscalateDiscrepancyDto,
   ProposeAdjustmentDto,
@@ -74,10 +80,12 @@ export class DiscrepancyService {
     page = 1,
     pageSize = 30,
     ref?: string,
+    type?: DiscrepancyType,
   ) {
     const where: Prisma.CampaignDiscrepancyWhereInput = {
       campaignId,
       ...(status ? { status } : {}),
+      ...(type ? { type } : {}),
     };
 
     const trimmedRef = ref?.trim();
@@ -159,6 +167,26 @@ export class DiscrepancyService {
     });
     const out: Record<string, number> = {};
     for (const r of rows) out[r.status] = r._count;
+    return out;
+  }
+
+  /**
+   * Compteurs par type, sur les seuls écarts encore à traiter (OPEN/
+   * IN_PROGRESS) — un incident récurrent (ex. 40 TIMING du même partenaire)
+   * se repère d'un coup d'œil plutôt qu'en parcourant les pages, et sert de
+   * raccourci pour sélectionner un groupe homogène à traiter en lot.
+   */
+  async countsByType(campaignId: string): Promise<Record<string, number>> {
+    const rows = await this.prisma.campaignDiscrepancy.groupBy({
+      by: ['type'],
+      where: {
+        campaignId,
+        status: { in: [DiscrepancyStatus.OPEN, DiscrepancyStatus.IN_PROGRESS] },
+      },
+      _count: true,
+    });
+    const out: Record<string, number> = {};
+    for (const r of rows) out[r.type] = r._count;
     return out;
   }
 
@@ -307,6 +335,83 @@ export class DiscrepancyService {
         comment: dto.comment ?? d.comment,
       },
     });
+  }
+
+  /**
+   * Action en lot : `take` (prise en charge), `discard` (écarté) ou
+   * `validate-timing` (résolution directe d'un TIMING, même geste qu'un clic
+   * individuel sur « Valider le délai » — justification = commentaire déjà
+   * écrit par le moteur, pas de resaisie).
+   *
+   * Restreint à ces trois gestes mécaniques : `propose`/`validate` d'un
+   * ajustement FEES reste toujours individuel (RG-06/07 exigent un jugement
+   * par ligne, qu'un lot contournerait). Chaque écart est filtré par son
+   * statut/type éligible — une ligne qui ne l'est pas est comptée en
+   * `skipped`, jamais forcée.
+   */
+  async batchAction(
+    campaignId: string,
+    dto: BatchActionDto,
+    userId: string,
+  ): Promise<{ updated: number; skipped: number }> {
+    const unique = [...new Set(dto.ids)];
+    if (unique.length === 0) return { updated: 0, skipped: 0 };
+
+    if (dto.action === 'take') {
+      const { count } = await this.prisma.campaignDiscrepancy.updateMany({
+        where: { id: { in: unique }, campaignId, status: DiscrepancyStatus.OPEN },
+        data: { status: DiscrepancyStatus.IN_PROGRESS, assignedTo: userId },
+      });
+      return { updated: count, skipped: unique.length - count };
+    }
+
+    if (dto.action === 'discard') {
+      if (!dto.comment) {
+        throw new BadRequestException(
+          'Une justification est requise pour écarter en lot.',
+        );
+      }
+      const { count } = await this.prisma.campaignDiscrepancy.updateMany({
+        where: {
+          id: { in: unique },
+          campaignId,
+          status: { notIn: [DiscrepancyStatus.RESOLVED, DiscrepancyStatus.DISCARDED] },
+        },
+        data: {
+          status: DiscrepancyStatus.DISCARDED,
+          resolvedBy: userId,
+          comment: dto.comment,
+        },
+      });
+      return { updated: count, skipped: unique.length - count };
+    }
+
+    // validate-timing : même geste que le bouton individuel « Valider le
+    // délai » (propose directement, avec le commentaire déjà écrit par le
+    // moteur) — passe en TO_ADJUST, pas RESOLVED : un superviseur valide
+    // toujours l'ajustement (RG-06), le lot ne raccourcit pas ce contrôle.
+    // Ligne par ligne car le commentaire est propre à chaque écart.
+    const candidates = await this.prisma.campaignDiscrepancy.findMany({
+      where: {
+        id: { in: unique },
+        campaignId,
+        type: DiscrepancyType.TIMING,
+        status: { in: [DiscrepancyStatus.OPEN, DiscrepancyStatus.IN_PROGRESS] },
+      },
+    });
+    let updated = 0;
+    for (const d of candidates) {
+      await this.prisma.campaignDiscrepancy.update({
+        where: { id: d.id },
+        data: {
+          status: DiscrepancyStatus.TO_ADJUST,
+          resolvedBy: userId,
+          comment: d.comment ?? 'Délai hors fenêtre, sans incidence financière.',
+        },
+      });
+      updated++;
+    }
+    return { updated, skipped: unique.length - updated };
   }
 
   /** Config d'escalade auto de la structure ; crée l'entrée par défaut si absente. */

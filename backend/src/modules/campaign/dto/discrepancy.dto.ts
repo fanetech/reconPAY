@@ -1,4 +1,14 @@
-import { IsNotEmpty, IsOptional, IsString, Matches, MinLength } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayNotEmpty,
+  IsIn,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  MinLength,
+} from 'class-validator';
 
 /**
  * DTOs du workflow de traitement des écarts.
@@ -42,5 +52,32 @@ export class DiscardDto {
 export class EscalateDiscrepancyDto {
   @IsOptional()
   @IsString()
+  comment?: string;
+}
+
+/**
+ * Action en lot, volontairement restreinte à trois gestes mécaniques : la
+ * prise en charge, l'écart, et la proposition directe d'un TIMING déjà
+ * motivé par le moteur (même geste que le bouton individuel « Valider le
+ * délai » — passe en attente de validation, RG-06 s'applique toujours).
+ * Proposer/valider un ajustement financier (FEES) reste individuel — chacun
+ * engage un chiffrage ou une décision RG-06/07 propre à une ligne, qu'un lot
+ * masquerait.
+ */
+export class BatchActionDto {
+  @ArrayNotEmpty({ message: 'Sélectionnez au moins un écart.' })
+  @ArrayMaxSize(500, { message: 'Maximum 500 écarts par lot.' })
+  @IsUUID('4', { each: true, message: "Identifiant d'écart invalide." })
+  ids!: string[];
+
+  @IsIn(['take', 'discard', 'validate-timing'], {
+    message: 'Action de lot inconnue.',
+  })
+  action!: 'take' | 'discard' | 'validate-timing';
+
+  /** Requis pour `discard` (justification, RG-08) ; ignoré sinon. */
+  @IsOptional()
+  @IsString()
+  @MinLength(5, { message: 'La justification doit être explicite (5 caractères minimum).' })
   comment?: string;
 }

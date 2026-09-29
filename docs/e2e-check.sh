@@ -161,6 +161,62 @@ esc3=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/discrepanci
 [ "$esc3" = "0" ] && ok "RG-09: escalade désactivable (enabled=false → 0)" || ko "RG-09 désactivation ($esc3)"
 curl -s -o /dev/null -b /tmp/adm.txt -X PATCH "$F/api/backend/admin/rules/discrepancy.escalation" -H "Content-Type: application/json" -d '{"value":{"enabled":true,"afterHours":48}}'
 
+echo "════════ 4d. ACTIONS EN LOT + REGROUPEMENT PAR TYPE ════════"
+# Campagne dédiée avec 3 TIMING garantis (même montant, dates décalées de
+# plus de 2 jours) : assez de matière pour tester regroupement et lot sans
+# dépendre de ce qui reste des sections précédentes.
+docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name='E2E lot';" >/dev/null 2>&1
+CID4=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns" -H "Content-Type: application/json" -d '{"name":"E2E lot","type":"TRANSACTION_SETTLEMENT"}' | jq_get id)
+SL4=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID4/sources" -H "Content-Type: application/json" -d '{"label":"Transactions","kind":"CSV","side":"LEFT"}' | jq_get id)
+SR4=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID4/sources" -H "Content-Type: application/json" -d '{"label":"Reglements","kind":"CSV","side":"RIGHT"}' | jq_get id)
+printf 'ref;montant;date\nLOT-001;10000;2026-08-01\nLOT-002;20000;2026-08-01\nLOT-003;30000;2026-08-01\n' > /tmp/e2e_lot_left.csv
+printf 'ref;montant;date\nLOT-001;10000;2026-08-08\nLOT-002;20000;2026-08-08\nLOT-003;30000;2026-08-08\n' > /tmp/e2e_lot_right.csv
+UL4=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID4/sources/$SL4/upload" -F "file=@/tmp/e2e_lot_left.csv")
+UR4=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID4/sources/$SR4/upload" -F "file=@/tmp/e2e_lot_right.csv")
+curl -s -o /dev/null -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID4/batches/$(echo "$UL4" | jq_get batchId)/commit"
+curl -s -o /dev/null -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID4/batches/$(echo "$UR4" | jq_get batchId)/commit"
+curl -s -o /dev/null -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID4/match/run" -H "Content-Type: application/json" -d '{"mode":"GLOBAL"}'
+
+# Regroupement par type : 3 écarts, tous TIMING.
+tc=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID4/discrepancies/counts-by-type" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("TIMING",0))')
+[ "$tc" = "3" ] && ok "Regroupement par type: 3 TIMING détectés" || ko "Comptage par type (TIMING=$tc)"
+byType=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID4/discrepancies?type=TIMING" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["total"])')
+[ "$byType" = "3" ] && ok "Filtre par type (TIMING) sur la liste des écarts" || ko "Filtre type ($byType)"
+
+DIDS=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID4/discrepancies" | python3 -c 'import sys,json;print(json.dumps([x["id"] for x in json.load(sys.stdin)["items"]]))')
+
+# Lot : prise en charge de 2 des 3 écarts OPEN.
+IDS2=$(echo "$DIDS" | python3 -c 'import sys,json;print(json.dumps(json.load(sys.stdin)[:2]))')
+bt=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID4/discrepancies/batch" -H "Content-Type: application/json" -d "{\"ids\":$IDS2,\"action\":\"take\"}")
+btu=$(echo "$bt" | jq_get updated)
+[ "$btu" = "2" ] && ok "Lot: prise en charge de 2 écarts d'un coup" || ko "Lot take ($bt)"
+# Ré-exécuter le même lot ne doit plus rien prendre (déjà IN_PROGRESS) : skipped=2.
+bt2=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID4/discrepancies/batch" -H "Content-Type: application/json" -d "{\"ids\":$IDS2,\"action\":\"take\"}")
+bt2s=$(echo "$bt2" | jq_get skipped)
+[ "$bt2s" = "2" ] && ok "Lot: ré-exécution ignore les écarts déjà pris en charge (skipped=2)" || ko "Lot take idempotent ($bt2)"
+
+# Lot : validation directe TIMING (les 2 IN_PROGRESS) -> TO_ADJUST, pas RESOLVED
+# (RG-06 s'applique toujours, le lot ne raccourcit pas la validation superviseur).
+bvt=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID4/discrepancies/batch" -H "Content-Type: application/json" -d "{\"ids\":$IDS2,\"action\":\"validate-timing\"}")
+bvtu=$(echo "$bvt" | jq_get updated)
+[ "$bvtu" = "2" ] && ok "Lot: validation directe TIMING (2 écarts → à valider)" || ko "Lot validate-timing ($bvt)"
+toAdjust=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID4/discrepancies?status=TO_ADJUST" | python3 -c 'import sys,json;print(json.load(sys.stdin)["total"])')
+[ "$toAdjust" = "2" ] && ok "Lot TIMING: statut TO_ADJUST (RG-06 non contourné)" || ko "Lot TIMING statut ($toAdjust)"
+
+# Lot : écarter le 3e écart, encore OPEN, avec justification obligatoire.
+ID3=$(echo "$DIDS" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d[2])')
+noComment=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID4/discrepancies/batch" -H "Content-Type: application/json" -d "{\"ids\":[\"$ID3\"],\"action\":\"discard\"}" | jq_get statusCode)
+[ "$noComment" = "400" ] && ok "Lot: justification obligatoire pour écarter (400 sans)" || ko "Lot discard sans motif ($noComment)"
+bd=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID4/discrepancies/batch" -H "Content-Type: application/json" -d "{\"ids\":[\"$ID3\"],\"action\":\"discard\",\"comment\":\"Ecart non fonde apres verification en lot.\"}" | jq_get updated)
+[ "$bd" = "1" ] && ok "Lot: écart d'un écart avec justification commune" || ko "Lot discard ($bd)"
+
+# Scope par campagne : un lot passé sur CID ne doit toucher aucun écart de CID4.
+foreign=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/discrepancies/batch" -H "Content-Type: application/json" -d "{\"ids\":$IDS2,\"action\":\"take\"}" | jq_get updated)
+[ "$foreign" = "0" ] && ok "Lot: aucun effet sur un écart d'une autre campagne (updated=0)" || ko "Scope campagne lot ($foreign)"
+
+docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name='E2E lot';" >/dev/null 2>&1
+rm -f /tmp/e2e_lot_left.csv /tmp/e2e_lot_right.csv
+
 echo "════════ 5. SUGGESTIONS PAR SIMILARITÉ ════════"
 sg=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/match/suggestions" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("list" if isinstance(d,list) else "err")')
 [ "$sg" = "list" ] && ok "Endpoint suggestions (liste scorée, déterministe)" || ko "Suggestions ($sg)"

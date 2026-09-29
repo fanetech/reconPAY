@@ -7,9 +7,10 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { DiscrepancyStatus, Role } from '@prisma/client';
+import { DiscrepancyStatus, DiscrepancyType, Role } from '@prisma/client';
 import { DiscrepancyService } from './discrepancy.service';
 import {
+  BatchActionDto,
   DiscardDto,
   EscalateDiscrepancyDto,
   ProposeAdjustmentDto,
@@ -41,6 +42,7 @@ export class DiscrepancyController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
     @Query('ref') ref?: string,
+    @Query('type') type?: DiscrepancyType,
   ) {
     return this.service.list(
       campaignId,
@@ -48,12 +50,18 @@ export class DiscrepancyController {
       page ? Number(page) : undefined,
       pageSize ? Number(pageSize) : undefined,
       ref,
+      type,
     );
   }
 
   @Get('counts')
   counts(@Param('campaignId') campaignId: string) {
     return this.service.counts(campaignId);
+  }
+
+  @Get('counts-by-type')
+  countsByType(@Param('campaignId') campaignId: string) {
+    return this.service.countsByType(campaignId);
   }
 
   /**
@@ -67,6 +75,22 @@ export class DiscrepancyController {
   async escalateOverdue(@Param('campaignId') campaignId: string) {
     const escalated = await this.service.escalateOverdue(campaignId);
     return { escalated };
+  }
+
+  /**
+   * Action en lot : prise en charge, écart, ou proposition directe d'un
+   * TIMING déjà motivé. Jamais de proposition/validation FEES en lot
+   * (RG-06/07 restent ligne par ligne).
+   */
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('DISCREPANCY_BATCH_ACTION', 'CampaignDiscrepancy')
+  @Post('batch')
+  batchAction(
+    @Param('campaignId') campaignId: string,
+    @Body() dto: BatchActionDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.batchAction(campaignId, dto, user.userId);
   }
 
   @Roles(Role.ANALYST, Role.SUPERVISOR)
