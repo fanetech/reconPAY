@@ -394,6 +394,16 @@ export function DiscrepancyWorkflow({
   const selectedTake = [...selected].filter((id) => takeableIds.includes(id)).length;
   const selectedTiming = [...selected].filter((id) => timingIds.includes(id)).length;
   const selectedDiscard = [...selected].filter((id) => discardableIds.includes(id)).length;
+  // FEES en instruction dans la sélection : c'est le cas concret où
+  // l'utilisateur pourrait chercher une action de lot d'ajustement sans en
+  // trouver — le rappel n'a de sens que là, pas pour un simple mélange de
+  // statuts déjà couvert par Prendre en charge/Écarter.
+  const selectedFeesInstructing = items.filter(
+    (d) =>
+      selected.has(d.id) &&
+      d.type === 'FEES' &&
+      (d.status === 'OPEN' || d.status === 'IN_PROGRESS'),
+  ).length;
 
   // Export scopé au filtre courant de l'écran — reflète ce qui est
   // effectivement affiché (statut, type, canal, référence), pas toute la
@@ -570,7 +580,7 @@ export function DiscrepancyWorkflow({
         )}
 
         {canTreat && selectableIds.length > 0 && (
-          <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/30 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/20 bg-muted px-4 py-3">
             <label className="flex cursor-pointer items-center gap-2 text-sm">
               <input
                 type="checkbox"
@@ -590,8 +600,8 @@ export function DiscrepancyWorkflow({
                   {selectedTake > 0 && (
                     <Button
                       size="sm"
-                      variant="outline"
                       disabled={batchBusy}
+                      className="bg-blue-600 text-white hover:bg-blue-700"
                       onClick={() => runBatch('take')}
                     >
                       {batchBusy ? (
@@ -605,8 +615,8 @@ export function DiscrepancyWorkflow({
                   {selectedTiming > 0 && (
                     <Button
                       size="sm"
-                      variant="outline"
                       disabled={batchBusy}
+                      className="bg-emerald-600 text-white hover:bg-emerald-700"
                       onClick={() => runBatch('validate-timing')}
                     >
                       Valider le délai ({selectedTiming})
@@ -617,7 +627,7 @@ export function DiscrepancyWorkflow({
                       size="sm"
                       variant="outline"
                       disabled={batchBusy}
-                      className="text-muted-foreground"
+                      className="border-destructive/40 text-destructive hover:bg-destructive/10"
                       onClick={() => setBatchDiscardNote(batchDiscardNote ?? '')}
                     >
                       <CircleSlash className="h-3.5 w-3.5" />
@@ -627,6 +637,20 @@ export function DiscrepancyWorkflow({
                 </div>
               </>
             )}
+
+            {/* Rappel : un ajustement financier chiffré (FEES) ne se propose
+                jamais en lot, même sélectionné — RG-06/07 exigent un
+                chiffrage et une validation propres à chaque ligne. Affiché
+                seulement quand la sélection contient un FEES en instruction,
+                le cas concret où l'utilisateur pourrait chercher cette
+                action de lot sans la trouver. */}
+            {selectedFeesInstructing > 0 && (
+                <p className="w-full text-xs italic text-muted-foreground">
+                  {selectedFeesInstructing} écart(s) de type Frais dans la
+                  sélection : un ajustement financier chiffré se propose
+                  ligne par ligne, jamais en lot (RG-06/07).
+                </p>
+              )}
 
             {batchDiscardNote !== null && selectedDiscard > 0 && (
               <div className="w-full space-y-2 border-t pt-3">
@@ -668,7 +692,7 @@ export function DiscrepancyWorkflow({
         )}
 
         <div className="rounded-lg border">
-          <Table>
+          <Table className="[&_td]:px-2 [&_th]:px-2">
             <TableHeader>
               <TableRow>
                 {canTreat && <TableHead className="w-8" />}
@@ -679,8 +703,7 @@ export function DiscrepancyWorkflow({
                 <TableHead className="text-right">Montant d&apos;écart</TableHead>
                 <TableHead>Justification</TableHead>
                 <TableHead>Mise à jour</TableHead>
-                <TableHead>Ancienneté</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="w-48">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -722,7 +745,7 @@ export function DiscrepancyWorkflow({
                           </div>
                         </div>
                       ) : (
-                        <span className="text-xs text-muted-foreground">—</span>
+                        <span className="text-xs text-muted-foreground/40">—</span>
                       )}
                     </TableCell>
                     <TableCell>
@@ -734,26 +757,30 @@ export function DiscrepancyWorkflow({
                           </div>
                         </div>
                       ) : (
-                        <span className="text-xs text-muted-foreground">—</span>
+                        <span className="text-xs text-muted-foreground/40">—</span>
                       )}
                     </TableCell>
                     <TableCell>
                       <DiscrepancyStatusBadge status={d.status} />
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {d.amountGap ? formatFcfa(d.amountGap) : '—'}
+                      {d.amountGap ? (
+                        formatFcfa(d.amountGap)
+                      ) : (
+                        <span className="text-muted-foreground/40">—</span>
+                      )}
                     </TableCell>
-                    <TableCell className="max-w-xs text-xs text-muted-foreground">
-                      {d.comment ?? '—'}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">
-                      {formatDate(d.updatedAt)}
+                    <TableCell className="max-w-[220px] text-xs text-muted-foreground">
+                      {d.comment ?? <span className="text-muted-foreground/40">—</span>}
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
-                      {d.status === 'OPEN' || d.status === 'IN_PROGRESS' ? (
-                        <AgeBadge updatedAt={d.updatedAt} />
-                      ) : (
-                        <span className="text-xs text-muted-foreground">—</span>
+                      <div className="text-xs tabular-nums text-muted-foreground">
+                        {formatDate(d.updatedAt)}
+                      </div>
+                      {(d.status === 'OPEN' || d.status === 'IN_PROGRESS') && (
+                        <div className="mt-1">
+                          <AgeBadge updatedAt={d.updatedAt} />
+                        </div>
                       )}
                     </TableCell>
                     <TableCell className="align-top">
@@ -795,6 +822,7 @@ export function DiscrepancyWorkflow({
                           <Button
                             size="sm"
                             disabled={busy}
+                            className="h-auto whitespace-normal py-1.5 text-center leading-tight"
                             onClick={() => openProposeForm(d)}
                           >
                             Proposer un ajustement
@@ -947,7 +975,7 @@ export function DiscrepancyWorkflow({
               {!loading && items.length === 0 && (
                 <TableRow>
                   <TableCell
-                    colSpan={canTreat ? 9 : 8}
+                    colSpan={canTreat ? 8 : 7}
                     className="py-8 text-center text-sm text-muted-foreground"
                   >
                     {search

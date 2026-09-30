@@ -519,7 +519,7 @@ ncamp=$(curl -s -b /tmp/e2eorg.txt "$F/api/backend/campaigns" | python3 -c 'impo
 [ "$ncamp" = "0" ] && ok "Nouvelle structure : 0 campagne visible (isolation)" || ko "Cloisonnement campagnes ($ncamp)"
 
 echo "════════ NETTOYAGE ════════"
-docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name='E2E demo'; DELETE FROM \"RuleConfig\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"AuditLog\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"User\" WHERE email='admin@e2e-org.test'; DELETE FROM \"Organization\" WHERE name='E2E Structure';" >/dev/null 2>&1
+docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name IN ('E2E demo', 'E2E garde-fou alertes'); DELETE FROM \"RuleConfig\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"AuditLog\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"User\" WHERE email='admin@e2e-org.test'; DELETE FROM \"Organization\" WHERE name='E2E Structure';" >/dev/null 2>&1
 echo "  (campagne E2E + structure E2E purgées)"
 
 echo ""
