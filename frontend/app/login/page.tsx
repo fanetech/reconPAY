@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { Logo } from '@/components/logo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,6 +20,7 @@ export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -41,11 +42,6 @@ export default function LoginPage() {
     } finally {
       setLoading(false);
     }
-  }
-
-  function quickFill(role: 'analyst' | 'supervisor' | 'admin') {
-    setEmail(`${role}@demo.local`);
-    setPassword('Password123!');
   }
 
   return (
@@ -86,14 +82,33 @@ export default function LoginPage() {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="password">Mot de passe</Label>
-                <Input
-                  id="password"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  required
-                />
+                <div className="relative">
+                  <Input
+                    id="password"
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    required
+                    className="pr-9"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    aria-label={
+                      showPassword
+                        ? 'Masquer le mot de passe'
+                        : 'Afficher le mot de passe'
+                    }
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
               </div>
 
               {error && (
@@ -107,25 +122,6 @@ export default function LoginPage() {
                 Se connecter
               </Button>
             </form>
-
-            <div className="mt-5 space-y-2 border-t pt-4">
-              <p className="text-xs text-muted-foreground">
-                Comptes de démonstration
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {(['analyst', 'supervisor', 'admin'] as const).map((r) => (
-                  <Button
-                    key={r}
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => quickFill(r)}
-                  >
-                    {r}
-                  </Button>
-                ))}
-              </div>
-            </div>
 
             <p className="mt-4 border-t pt-4 text-center text-sm text-muted-foreground">
               Nouvelle structure ?{' '}
