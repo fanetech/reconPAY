@@ -3,7 +3,7 @@ import './globals.css';
 import { ThemeProvider } from '@/components/theme-provider';
 
 export const metadata: Metadata = {
-  title: 'Plateforme de réconciliation',
+  title: 'reconPAY',
   description:
     'Réconciliation automatique des transactions de paiement multi-canaux',
 };

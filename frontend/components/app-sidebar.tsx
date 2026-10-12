@@ -14,12 +14,12 @@ import {
   LogOut,
   Moon,
   Sun,
-  ShieldCheck,
   UploadCloud,
   FolderKanban,
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { cn } from '@/lib/utils';
+import { Logo } from '@/components/logo';
 import { Button } from '@/components/ui/button';
 import type { Role } from '@/lib/auth';
 
@@ -79,11 +79,11 @@ export function AppSidebar({
     <aside className="flex h-screen w-64 flex-col border-r bg-card">
       {/* Marque */}
       <div className="flex items-center gap-2.5 px-5 py-5">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-          <ShieldCheck className="h-5 w-5" />
+        <div className="h-9 w-9 overflow-hidden rounded-lg">
+          <Logo className="h-full w-full" />
         </div>
         <div className="min-w-0 leading-tight">
-          <div className="text-sm font-semibold">Réconciliation</div>
+          <div className="text-sm font-semibold">reconPAY</div>
           <div className="truncate text-xs text-muted-foreground">
             {user.organizationName ?? 'Back-office paiements'}
           </div>

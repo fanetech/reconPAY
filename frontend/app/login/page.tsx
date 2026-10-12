@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { ShieldCheck, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
+import { Logo } from '@/components/logo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -54,10 +55,10 @@ export default function LoginPage() {
 
       <div className="relative w-full max-w-sm">
         <div className="mb-6 flex flex-col items-center text-center">
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/30">
-            <ShieldCheck className="h-6 w-6" />
+          <div className="mb-3 h-12 w-12 overflow-hidden rounded-xl shadow-lg shadow-primary/30">
+            <Logo className="h-full w-full" />
           </div>
-          <h1 className="text-xl font-semibold">Plateforme de réconciliation</h1>
+          <h1 className="text-xl font-semibold">reconPAY</h1>
           <p className="text-sm text-muted-foreground">
             Console back-office paiements
           </p>
