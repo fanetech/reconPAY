@@ -4,6 +4,11 @@
  * les mêmes couleurs que les badges/graphiques de l'écran de rapprochement.
  * SVG inline (pas d'image externe) pour rester net à toute taille, du
  * favicon au bloc de connexion.
+ *
+ * Pas de fond dans le SVG : un fond fixe (encre) devenait illisible sur le
+ * fond sombre de la sidebar en thème clair. Le conteneur appelant pose le
+ * fond (`bg-primary` ou équivalent), qui suit alors le thème comme le reste
+ * de l'UI.
  */
 export function Logo({ className }: { className?: string }) {
   return (
@@ -14,7 +19,6 @@ export function Logo({ className }: { className?: string }) {
       aria-label="reconPAY"
       className={className}
     >
-      <rect x="0" y="0" width="100" height="100" rx="22" fill="#0f1b2d" />
       <path
         d="M 20 30 L 42 50 L 20 70"
         fill="none"
@@ -31,7 +35,6 @@ export function Logo({ className }: { className?: string }) {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <circle cx="50" cy="50" r="5.5" fill="#f6f4ef" />
     </svg>
   );
 }

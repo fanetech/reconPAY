@@ -79,7 +79,7 @@ export function AppSidebar({
     <aside className="flex h-screen w-64 flex-col border-r bg-card">
       {/* Marque */}
       <div className="flex items-center gap-2.5 px-5 py-5">
-        <div className="h-9 w-9 overflow-hidden rounded-lg">
+        <div className="flex h-9 w-9 items-center justify-center">
           <Logo className="h-full w-full" />
         </div>
         <div className="min-w-0 leading-tight">

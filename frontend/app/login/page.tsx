@@ -55,7 +55,7 @@ export default function LoginPage() {
 
       <div className="relative w-full max-w-sm">
         <div className="mb-6 flex flex-col items-center text-center">
-          <div className="mb-3 h-12 w-12 overflow-hidden rounded-xl shadow-lg shadow-primary/30">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center">
             <Logo className="h-full w-full" />
           </div>
           <h1 className="text-xl font-semibold">reconPAY</h1>
