@@ -43,6 +43,20 @@ rules=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID" | python3 -c 'imp
 pr=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/an.txt -X PATCH "$F/api/backend/campaigns/$CID/rules" -H "Content-Type: application/json" -d '{"rules":{"assist":true,"matchingKeys":{"left":["externalRef"],"right":["externalRef"]},"matchKeyFields":["externalRef"],"stripPrefixes":["STL-"],"caseInsensitive":true,"amountTolerance":{"mode":"EXACT","value":0},"considerFees":true,"dateWindow":{"days":2,"businessDays":true},"cardinality":"ONE_TO_ONE","uniqueMatch":true,"detectDuplicates":true}}')
 [ "$pr" = "200" ] && ok "Édition des règles (200)" || ko "Édition règles ($pr)"
 
+# Édition des informations de base (nom, catégorie, période) : PATCH partiel,
+# le type et les champs non fournis ne doivent pas bouger.
+upd=$(curl -s -b /tmp/an.txt -X PATCH "$F/api/backend/campaigns/$CID" -H "Content-Type: application/json" -d '{"name":"E2E demo renommee","category":"ECOMMERCE","periodStart":"2026-01-01","periodEnd":"2026-01-31"}')
+updName=$(echo "$upd" | jq_get name)
+[ "$updName" = "E2E demo renommee" ] && ok "Édition campagne : nom mis à jour" || ko "Édition campagne nom ($updName)"
+updType=$(echo "$upd" | jq_get type)
+[ "$updType" = "TRANSACTION_SETTLEMENT" ] && ok "Édition campagne : type inchangé (non modifiable)" || ko "Type modifié à tort ($updType)"
+# PATCH partiel (nom seul) : la catégorie posée juste avant doit survivre.
+curl -s -o /dev/null -b /tmp/an.txt -X PATCH "$F/api/backend/campaigns/$CID" -H "Content-Type: application/json" -d '{"name":"E2E demo"}'
+survived=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID" | jq_get category)
+[ "$survived" = "ECOMMERCE" ] && ok "Édition campagne : PATCH partiel préserve les autres champs" || ko "PATCH partiel écrase un champ ($survived)"
+admEdit=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/adm.txt -X PATCH "$F/api/backend/campaigns/$CID" -H "Content-Type: application/json" -d '{"name":"x"}')
+[ "$admEdit" = "403" ] && ok "RBAC: l'ADMIN ne modifie pas une campagne (403)" || ko "RBAC édition admin ($admEdit)"
+
 echo "════════ 3. IMPORT CSV → STAGING → COMMIT ════════"
 SL=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/sources" -H "Content-Type: application/json" -d '{"label":"Transactions","kind":"CSV","side":"LEFT"}' | jq_get id)
 SR=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/sources" -H "Content-Type: application/json" -d '{"label":"Reglements","kind":"CSV","side":"RIGHT"}' | jq_get id)

@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { CampaignType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { CreateCampaignDto } from './dto/campaign.dto';
+import { CreateCampaignDto, UpdateCampaignDto } from './dto/campaign.dto';
 import { defaultRulesFor } from './rules/default-rules';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 
@@ -54,6 +54,27 @@ export class CampaignService {
         createdBy: user.userId,
       },
     });
+  }
+
+  /**
+   * Édition des informations de base (nom, catégorie, période). Le `type`
+   * n'est pas modifiable après création — les règles par défaut et les
+   * sources déjà déclarées en dépendent (cf. UpdateCampaignDto). Seuls les
+   * champs fournis sont écrits : un PATCH partiel ne doit pas effacer les
+   * autres.
+   */
+  async update(id: string, organizationId: string, dto: UpdateCampaignDto) {
+    await this.get(id, organizationId);
+    const data: Prisma.CampaignUpdateInput = {};
+    if (dto.name !== undefined) data.name = dto.name;
+    if (dto.category !== undefined) data.category = dto.category;
+    if (dto.periodStart !== undefined) {
+      data.periodStart = dto.periodStart ? new Date(dto.periodStart) : null;
+    }
+    if (dto.periodEnd !== undefined) {
+      data.periodEnd = dto.periodEnd ? new Date(dto.periodEnd) : null;
+    }
+    return this.prisma.campaign.update({ where: { id }, data });
   }
 
   /** Mise à jour des règles (modifiables à tout moment, ENF-15). */

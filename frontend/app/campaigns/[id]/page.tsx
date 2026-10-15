@@ -5,6 +5,7 @@ import { AppShell, PageHeader } from '@/components/app-shell';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RulesEditor } from '@/components/campaign/RulesEditor';
+import { EditCampaignDialog } from '@/components/campaign/EditCampaignDialog';
 import { ImportManager } from '@/components/campaign/ImportManager';
 import { ReconciliationTabs } from '@/components/campaign/ReconciliationTabs';
 import { AlertsPanel } from '@/components/campaign/AlertsPanel';
@@ -52,9 +53,20 @@ export default async function CampaignDetailPage({
         title={c.name}
         description={CAMPAIGN_TYPE_LABEL[c.type]}
         actions={
-          <Link href="/campaigns" className="text-sm text-muted-foreground hover:text-foreground">
-            ← Toutes les campagnes
-          </Link>
+          <>
+            {(user!.role === 'ANALYST' || user!.role === 'SUPERVISOR') && (
+              <EditCampaignDialog
+                campaignId={c.id}
+                name={c.name}
+                category={c.category}
+                periodStart={c.periodStart}
+                periodEnd={c.periodEnd}
+              />
+            )}
+            <Link href="/campaigns" className="text-sm text-muted-foreground hover:text-foreground">
+              ← Toutes les campagnes
+            </Link>
+          </>
         }
       />
 

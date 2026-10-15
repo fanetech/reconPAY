@@ -9,7 +9,11 @@ import {
 } from '@nestjs/common';
 import { CampaignType, Role } from '@prisma/client';
 import { CampaignService } from './campaign.service';
-import { CreateCampaignDto, UpdateRulesDto } from './dto/campaign.dto';
+import {
+  CreateCampaignDto,
+  UpdateCampaignDto,
+  UpdateRulesDto,
+} from './dto/campaign.dto';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { Audit } from '../../common/decorators/audit.decorator';
 import {
@@ -44,6 +48,19 @@ export class CampaignController {
   @Post()
   create(@Body() dto: CreateCampaignDto, @CurrentUser() user: AuthUser) {
     return this.service.create(dto, user);
+  }
+
+  // Édition des informations de base (nom, catégorie, période) — le type
+  // reste fixe après création.
+  @Roles(Role.ANALYST, Role.SUPERVISOR)
+  @Audit('CAMPAIGN_UPDATE', 'Campaign')
+  @Patch(':id')
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateCampaignDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.update(id, user.organizationId, dto);
   }
 
   @Roles(Role.ANALYST, Role.SUPERVISOR)
