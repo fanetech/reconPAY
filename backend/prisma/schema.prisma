@@ -80,7 +80,6 @@ enum AlertStatus {
 
 enum CampaignType {
   TRANSACTION_SETTLEMENT
-  TRANSACTION_PAYMENT
 }
 
 enum CampaignStatus {

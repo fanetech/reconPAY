@@ -1,8 +1,6 @@
 // Types & libellés partagés pour les campagnes (front).
 
-export type CampaignType =
-  | 'TRANSACTION_SETTLEMENT'
-  | 'TRANSACTION_PAYMENT';
+export type CampaignType = 'TRANSACTION_SETTLEMENT';
 
 export type CampaignStatus =
   | 'DRAFT'
@@ -14,14 +12,11 @@ export type CampaignStatus =
 
 export const CAMPAIGN_TYPE_LABEL: Record<CampaignType, string> = {
   TRANSACTION_SETTLEMENT: 'Transaction ↔ Règlement',
-  TRANSACTION_PAYMENT: 'Transaction ↔ Paiement',
 };
 
 export const CAMPAIGN_TYPE_DESC: Record<CampaignType, string> = {
   TRANSACTION_SETTLEMENT:
     'Rapprocher les transactions internes avec les règlements partenaires.',
-  TRANSACTION_PAYMENT:
-    'Rapprocher les transactions avec les paiements reçus.',
 };
 
 export const CAMPAIGN_STATUS_LABEL: Record<CampaignStatus, string> = {

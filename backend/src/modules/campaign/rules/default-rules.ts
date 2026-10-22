@@ -42,7 +42,6 @@ export interface MatchingRules {
 
   // ---- Spécifiques (présentes selon le type) ----
   detectDuplicates?: boolean; // TRANSACTION_SETTLEMENT
-  allowPartialCapture?: boolean; // TRANSACTION_PAYMENT
 }
 
 const COMMON: MatchingRules = {
@@ -60,20 +59,12 @@ const COMMON: MatchingRules = {
 
 /** Règles proposées par défaut à la création, selon le type de campagne. */
 export function defaultRulesFor(type: CampaignType): MatchingRules {
-  switch (type) {
-    case CampaignType.TRANSACTION_SETTLEMENT:
-      return {
-        ...COMMON,
-        stripPrefixes: ['STL-'],
-        detectDuplicates: true,
-      };
-    case CampaignType.TRANSACTION_PAYMENT:
-      return {
-        ...COMMON,
-        matchKeyFields: ['externalRef'],
-        allowPartialCapture: true,
-      };
-    default:
-      return COMMON;
+  if (type === CampaignType.TRANSACTION_SETTLEMENT) {
+    return {
+      ...COMMON,
+      stripPrefixes: ['STL-'],
+      detectDuplicates: true,
+    };
   }
+  return COMMON;
 }

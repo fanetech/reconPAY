@@ -68,7 +68,7 @@ Campaign            id, name, type, category?, status, periodStart?, periodEnd?,
 MatchRun            id, campaignId, mode(GLOBAL|BATCH|MANUAL), scope(Json),
                     rulesSnapshot(Json), matchedCount, discrepancyCount,
                     autoMatchRate, triggeredBy, startedAt, finishedAt
-CampaignType (enum) TRANSACTION_SETTLEMENT | TRANSACTION_PAYMENT
+CampaignType (enum) TRANSACTION_SETTLEMENT
 CampaignStatus      DRAFT | IMPORTING | READY | RUNNING | REVIEW | CLOSED
 DataSource          id, campaignId, kind(CSV|EXCEL|SQL|API), side, config(Json),
                     columnMapping(Json), label
@@ -123,7 +123,6 @@ campagne**, stockées en JSON (`Campaign.rules`). Cycle de vie :
 | Type | Règles additionnelles |
 |---|---|
 | `TRANSACTION_SETTLEMENT` | barème de frais par canal/partenaire ; détection doublon de règlement |
-| `TRANSACTION_PAYMENT` | clé sur id paiement/autorisation ; tolérance de capture partielle |
 
 ### Exploitation par les suggestions
 - Le moteur de suggestions par similarité **lit** les règles pour borner ses
@@ -137,9 +136,8 @@ campagne**, stockées en JSON (`Campaign.rules`). Cycle de vie :
 | Type | LEFT | RIGHT | Moteur | Sortie |
 |---|---|---|---|---|
 | `TRANSACTION_SETTLEMENT` | transactions | règlements | cascade réf→montant→date | écarts typés |
-| `TRANSACTION_PAYMENT` | transactions | paiements | même cascade | écarts typés |
 
-Les deux types partagent **le même moteur générique** (LEFT vs RIGHT).
+Le moteur générique (LEFT vs RIGHT) reste réutilisable par un futur type.
 
 > Deux autres types avaient été prévus au Lot 4 — `EXTERNAL_VALIDATION`
 > (comparaison de statuts avec un système externe) et `VALIDATION_EXPORT`
@@ -229,7 +227,9 @@ Tout est **suggestion scorée et expliquée** ; l'humain confirme chaque paire
 
 ### Lot 4 — Les types + catégorisation
 - Type TRANSACTION_PAYMENT (les types de validation externe et de
-  validation→export, livrés puis retirés le 2026-09-17, cf. §4).
+  validation→export, livrés puis retirés le 2026-09-17, cf. §4) —
+  **TRANSACTION_PAYMENT retiré à son tour le 2026-10-22, seul
+  TRANSACTION_SETTLEMENT subsiste.**
 - Catégorisation des lignes + réconciliation filtrée par catégorie.
 - **Critère** : une campagne de chaque type produit un résultat démontrable.
 
