@@ -21,6 +21,7 @@ import {
 } from '@/components/status-badges';
 import { formatFcfa, formatDate } from '@/lib/format';
 import type { Role } from '@/lib/auth';
+import { ConfirmDialog, type ConfirmRequest } from '@/components/ui/confirm-dialog';
 
 interface EntryRef {
   externalRef: string;
@@ -149,6 +150,7 @@ export function DiscrepancyWorkflow({
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
   const PAGE_SIZE = 30;
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -717,6 +719,7 @@ export function DiscrepancyWorkflow({
                   d.status === 'OPEN' || d.status === 'IN_PROGRESS';
 
                 const selectable = selectableIds.includes(d.id);
+                const ref = d.left?.externalRef ?? d.right?.externalRef ?? '—';
 
                 return (
                   <TableRow key={d.id}>
@@ -833,7 +836,17 @@ export function DiscrepancyWorkflow({
                             <Button
                               size="sm"
                               disabled={busy}
-                              onClick={() => act(d.id, 'validate')}
+                              onClick={() =>
+                                setConfirmRequest({
+                                  title: 'Valider l’ajustement ?',
+                                  description:
+                                    `Écart sur ${ref}` +
+                                    (d.amountGap ? ` (${formatFcfa(d.amountGap)})` : '') +
+                                    '. Il passera à « Résolu » et ne pourra plus être modifié.',
+                                  confirmLabel: 'Valider',
+                                  onConfirm: () => act(d.id, 'validate'),
+                                })
+                              }
                             >
                               Valider l&apos;ajustement
                             </Button>
@@ -842,8 +855,15 @@ export function DiscrepancyWorkflow({
                               variant="outline"
                               disabled={busy}
                               onClick={() =>
-                                act(d.id, 'reject', {
-                                  comment: 'Justification insuffisante.',
+                                setConfirmRequest({
+                                  title: 'Refuser l’ajustement ?',
+                                  description: `La proposition sur ${ref} sera refusée avec le motif « Justification insuffisante ».`,
+                                  confirmLabel: 'Refuser',
+                                  destructive: true,
+                                  onConfirm: () =>
+                                    act(d.id, 'reject', {
+                                      comment: 'Justification insuffisante.',
+                                    }),
                                 })
                               }
                             >
@@ -875,8 +895,15 @@ export function DiscrepancyWorkflow({
                                   type="button"
                                   disabled={busy}
                                   onClick={() =>
-                                    act(d.id, 'discard', {
-                                      comment: 'Écart non fondé après vérification.',
+                                    setConfirmRequest({
+                                      title: 'Écarter cet écart ?',
+                                      description: `L’écart sur ${ref} sera classé comme non fondé après vérification.`,
+                                      confirmLabel: 'Écarter',
+                                      destructive: true,
+                                      onConfirm: () =>
+                                        act(d.id, 'discard', {
+                                          comment: 'Écart non fondé après vérification.',
+                                        }),
                                     })
                                   }
                                   className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline disabled:pointer-events-none disabled:opacity-50"
@@ -995,6 +1022,7 @@ export function DiscrepancyWorkflow({
           />
         </div>
       </CardContent>
+      <ConfirmDialog request={confirmRequest} onClose={() => setConfirmRequest(null)} />
     </Card>
   );
 }

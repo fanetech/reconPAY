@@ -10,6 +10,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog, type ConfirmRequest } from '@/components/ui/confirm-dialog';
 import type { Role } from '@/lib/auth';
 
 /**
@@ -39,6 +40,7 @@ export function AlertActions({
   const [busy, setBusy] = useState<string | null>(null);
   const [showNote, setShowNote] = useState<null | 'escalate' | 'resolve'>(null);
   const [note, setNote] = useState('');
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
 
   if (role === 'ADMIN') {
     return <span className="text-xs text-muted-foreground">Lecture seule</span>;
@@ -118,7 +120,16 @@ export function AlertActions({
           size="sm"
           variant="outline"
           disabled={busy !== null}
-          onClick={() => call('qualify', { status: 'FALSE_POSITIVE' }, 'FALSE_POSITIVE')}
+          onClick={() =>
+            setConfirmRequest({
+              title: 'Marquer comme faux positif ?',
+              description:
+                'L’alerte sera close et ne sera plus relancée pour cette cible.',
+              confirmLabel: 'Faux positif',
+              onConfirm: () =>
+                call('qualify', { status: 'FALSE_POSITIVE' }, 'FALSE_POSITIVE'),
+            })
+          }
         >
           {ico('FALSE_POSITIVE', <ShieldX className="h-3.5 w-3.5" />)} Faux positif
         </Button>
@@ -131,6 +142,7 @@ export function AlertActions({
         >
           {ico('WATCHING', <Eye className="h-3.5 w-3.5" />)} Surveiller
         </Button>
+        <ConfirmDialog request={confirmRequest} onClose={() => setConfirmRequest(null)} />
       </div>
     );
   }

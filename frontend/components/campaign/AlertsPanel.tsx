@@ -20,6 +20,7 @@ import { AlertSparkline } from '@/components/AlertSparkline';
 import { SeverityBadge, AlertStatusBadge } from '@/components/status-badges';
 import { formatDate } from '@/lib/format';
 import type { Role } from '@/lib/auth';
+import { ConfirmDialog, type ConfirmRequest } from '@/components/ui/confirm-dialog';
 
 interface Alert {
   id: string;
@@ -84,6 +85,8 @@ export function AlertsPanel({
   }
 
   /** Applique un même statut à la sélection (CU-11, en lot). */
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
+
   async function qualifyBatch(status: string) {
     if (selected.size === 0) return;
     setBatchBusy(true);
@@ -244,7 +247,14 @@ export function AlertsPanel({
                       size="sm"
                       variant="outline"
                       disabled={batchBusy}
-                      onClick={() => qualifyBatch('FALSE_POSITIVE')}
+                      onClick={() =>
+                        setConfirmRequest({
+                          title: 'Marquer comme faux positifs ?',
+                          description: `${selectedOpen} alerte(s) seront closes et ne seront plus relancées pour leurs cibles.`,
+                          confirmLabel: 'Faux positif',
+                          onConfirm: () => qualifyBatch('FALSE_POSITIVE'),
+                        })
+                      }
                     >
                       <ShieldX className="h-3.5 w-3.5" />
                       Faux positif ({selectedOpen})
@@ -410,6 +420,7 @@ export function AlertsPanel({
       })}
 
       <AlertDetailDialog alert={detail} campaignId={campaignId} onClose={() => setDetail(null)} />
+      <ConfirmDialog request={confirmRequest} onClose={() => setConfirmRequest(null)} />
     </div>
   );
 }
