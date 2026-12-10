@@ -28,9 +28,9 @@ interface CategoryIndicator {
   failureRate: number;
 }
 
-/** Même structure que CategoryIndicator, ventilée par plateforme de paiement (mobile/web/USSD). */
-interface PortalIndicator {
-  portal: string;
+/** Même structure que CategoryIndicator, ventilée par moyen de paiement (Orange, Moov…). */
+interface PaymentMethodIndicator {
+  paymentMethod: string;
   count: number;
   countLeft: number;
   countRight: number;
@@ -48,7 +48,7 @@ interface Indicators {
   counts: { matched: number; discrepancy: number; unmatched: number; loaded: number };
   amounts?: { left: string; right: string; gap: string };
   volumeByCategory: CategoryIndicator[];
-  volumeByPortal: PortalIndicator[];
+  volumeByPaymentMethod: PaymentMethodIndicator[];
   avgLatencyDays: number | null;
   openDiscrepancies: number;
   avgResolutionHours: number | null;
@@ -233,10 +233,10 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Volumes et taux d’échec par plateforme de paiement</CardTitle>
+          <CardTitle className="text-base">Volumes et taux d’échec par moyen de paiement</CardTitle>
           <p className="text-xs text-muted-foreground">
-            Plateforme de paiement (mobile, web, USSD…) — distincte du canal
-            ci-dessus. Même périmètre : lignes traitées uniquement.
+            Moyen de paiement (Orange, Moov…) — distinct du canal (mobile, web,
+            TPE…) ci-dessus. Même périmètre : lignes traitées uniquement.
           </p>
         </CardHeader>
         <CardContent>
@@ -244,7 +244,7 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Plateforme de paiement</TableHead>
+                  <TableHead>Moyen de paiement</TableHead>
                   <TableHead className="text-right">Vol. gauche</TableHead>
                   <TableHead className="text-right">Vol. droite</TableHead>
                   <TableHead className="text-right">Vol. écarts</TableHead>
@@ -255,9 +255,9 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {(data?.volumeByPortal ?? []).map((p) => (
-                  <TableRow key={p.portal}>
-                    <TableCell>{p.portal}</TableCell>
+                {(data?.volumeByPaymentMethod ?? []).map((p) => (
+                  <TableRow key={p.paymentMethod}>
+                    <TableCell>{p.paymentMethod}</TableCell>
                     <TableCell className="text-right tabular-nums">
                       {p.countLeft ?? 0}
                     </TableCell>
@@ -293,11 +293,11 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
                     </TableCell>
                   </TableRow>
                 ))}
-                {(!data || data.volumeByPortal.length === 0) && (
+                {(!data || data.volumeByPaymentMethod.length === 0) && (
                   <TableRow>
                     <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
-                      Aucune donnée de plateforme de paiement. Mappez la
-                      colonne « Plateforme de paiement » à l’import si votre
+                      Aucune donnée de moyen de paiement. Mappez la
+                      colonne « Moyen de paiement » à l’import si votre
                       fichier source la fournit.
                     </TableCell>
                   </TableRow>

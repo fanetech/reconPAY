@@ -422,8 +422,8 @@ model LedgerEntry {
   amount       BigInt // FCFA, entier
   currency     String       @default("XOF")
   valueDate    DateTime
-  category     String? // moyen de paiement (Orange, Moov, Telecel, Sank, Coris...)
-  portal       String? // plateforme de paiement (mobile, web, USSD...)
+  category     String? // canal : support de paiement (mobile, web, TPE, guichet, USSD...)
+  paymentMethod String? // moyen de paiement (Orange, Moov, Telecel, Sank, Coris...)
   counterparty String?
   label        String?
   status       LedgerStatus @default(STAGED)

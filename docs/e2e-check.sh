@@ -327,8 +327,8 @@ echo "════════ 6. INDICATEURS + ALERTES PAR SEUILS (RG-10/11/12)
 IND=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/indicators/refresh")
 rate=$(echo "$IND" | jq_get autoMatchRate)
 [ "$rate" = "0.75" ] && ok "Indicateurs: taux auto-match 0.75 (12/16)" || ko "Indicateurs ($rate)"
-hasPortal=$(echo "$IND" | python3 -c 'import sys,json;print("volumeByPortal" in json.load(sys.stdin))' 2>/dev/null)
-[ "$hasPortal" = "True" ] && ok "Indicateurs: volumeByPortal présent (distinct de volumeByCategory)" || ko "volumeByPortal absent"
+hasPM=$(echo "$IND" | python3 -c 'import sys,json;print("volumeByPaymentMethod" in json.load(sys.stdin))' 2>/dev/null)
+[ "$hasPM" = "True" ] && ok "Indicateurs: volumeByPaymentMethod présent (distinct de volumeByCategory)" || ko "volumeByPaymentMethod absent"
 d1=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/alerts/run" | jq_get created)
 awk "BEGIN{exit !($d1>=2)}" && ok "Évaluation des seuils → $d1 alertes (taux < 80 %, échec canal > 20 %)" || ko "Évaluation seuils ($d1)"
 d2=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/alerts/run" | jq_get created)

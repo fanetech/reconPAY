@@ -25,9 +25,9 @@ export interface CategoryIndicator {
   failureRate: number; // part de lignes en écart [0..1]
 }
 
-/** Même structure que CategoryIndicator, ventilée par plateforme de paiement plutôt que par canal. */
-export interface PortalIndicator {
-  portal: string;
+/** Même structure que CategoryIndicator, ventilée par moyen de paiement (Orange, Moov...) plutôt que par canal. */
+export interface PaymentMethodIndicator {
+  paymentMethod: string;
   count: number;
   countLeft: number;
   countRight: number;
@@ -55,7 +55,7 @@ export interface CampaignIndicators {
     gap: string; // montant des lignes en écart (DISCREPANCY)
   };
   volumeByCategory: CategoryIndicator[];
-  volumeByPortal: PortalIndicator[];
+  volumeByPaymentMethod: PaymentMethodIndicator[];
   avgLatencyDays: number | null; // délai moyen gauche↔droite des paires rapprochées
   openDiscrepancies: number;
   avgResolutionHours: number | null; // délai moyen de traitement des écarts clos
@@ -175,11 +175,11 @@ export class IndicatorsService {
       ORDER BY count DESC
     `);
 
-    // Même ventilation, par plateforme de paiement (mobile/web/USSD) plutôt
-    // que par canal — même périmètre (lignes traitées uniquement).
-    const portalRows = await this.prisma.$queryRaw<
+    // Même ventilation, par moyen de paiement (Orange/Moov...) plutôt que
+    // par canal — même périmètre (lignes traitées uniquement).
+    const paymentMethodRows = await this.prisma.$queryRaw<
       Array<{
-        portal: string;
+        paymentMethod: string;
         count: bigint;
         count_left: bigint;
         count_right: bigint;
@@ -190,7 +190,7 @@ export class IndicatorsService {
         failed: bigint;
       }>
     >(Prisma.sql`
-      SELECT COALESCE("portal", 'Sans plateforme de paiement') AS portal,
+      SELECT COALESCE("paymentMethod", 'Sans moyen de paiement') AS "paymentMethod",
              COUNT(*)::bigint AS count,
              COUNT(*) FILTER (WHERE "side" = 'LEFT')::bigint AS count_left,
              COUNT(*) FILTER (WHERE "side" = 'RIGHT')::bigint AS count_right,
@@ -269,8 +269,8 @@ export class IndicatorsService {
         failureRate:
           Number(r.count) > 0 ? round(Number(r.failed) / Number(r.count)) : 0,
       })),
-      volumeByPortal: portalRows.map((r) => ({
-        portal: r.portal,
+      volumeByPaymentMethod: paymentMethodRows.map((r) => ({
+        paymentMethod: r.paymentMethod,
         count: Number(r.count),
         countLeft: Number(r.count_left),
         countRight: Number(r.count_right),

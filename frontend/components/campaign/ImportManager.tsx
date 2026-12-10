@@ -43,6 +43,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { formatDate, formatFcfa } from '@/lib/format';
+import { ConfirmDialog, type ConfirmRequest } from '@/components/ui/confirm-dialog';
 
 interface ScheduleConfig {
   enabled?: boolean;
@@ -71,8 +72,8 @@ interface ColumnMapping {
   amount?: string;
   currency?: string;
   valueDate?: string;
-  category?: string; // canal (Orange, Moov, Telecel, Sank, Coris...)
-  portal?: string; // plateforme de paiement (mobile, web, USSD...)
+  category?: string; // canal : support de paiement (mobile, web, TPE, guichet...)
+  paymentMethod?: string; // moyen de paiement (Orange, Moov, Telecel, Sank, Coris...)
   counterparty?: string;
   label?: string;
 }
@@ -93,8 +94,8 @@ const MAPPING_FIELDS: Array<{ key: keyof ColumnMapping; label: string; required?
   { key: 'amount', label: 'Montant', required: true },
   { key: 'valueDate', label: 'Date de valeur', required: true },
   { key: 'currency', label: 'Devise' },
-  { key: 'category', label: 'Canal' },
-  { key: 'portal', label: 'Plateforme de paiement (mobile, web, USSD…)' },
+  { key: 'category', label: 'Canal (support : mobile, web, TPE…)' },
+  { key: 'paymentMethod', label: 'Moyen de paiement (Orange, Moov…)' },
   { key: 'counterparty', label: 'Contrepartie' },
   { key: 'label', label: 'Statut / libellé' },
 ];
@@ -803,6 +804,8 @@ function SourceCard({
     (h) => h.status === 'COMMITTED' && h.inserted > 0,
   );
 
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
+
   async function commit() {
     if (!result) return;
     setBusy(true);
@@ -1261,7 +1264,14 @@ function SourceCard({
             ) : (
               <div className="space-y-1">
                 <Button
-                  onClick={commit}
+                  onClick={() =>
+                    setConfirmRequest({
+                      title: 'Valider le chargement ?',
+                      description: `${result.staged} lignes seront ajoutées au registre de la campagne et prises en compte au prochain rapprochement.`,
+                      confirmLabel: 'Valider',
+                      onConfirm: commit,
+                    })
+                  }
                   disabled={busy || result.staged === 0 || needsRemap}
                 >
                   {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
@@ -1345,6 +1355,7 @@ function SourceCard({
           </div>
         )}
       </CardContent>
+      <ConfirmDialog request={confirmRequest} onClose={() => setConfirmRequest(null)} />
     </Card>
   );
 }

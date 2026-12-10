@@ -16,8 +16,8 @@ export interface NormalizedEntry {
   amount: bigint;
   currency: string;
   valueDate: Date;
-  category: string | null; // canal
-  portal: string | null; // plateforme de paiement (mobile, web, USSD...)
+  category: string | null; // canal : support de paiement (mobile, web, TPE, guichet...)
+  paymentMethod: string | null; // moyen de paiement (Orange, Moov, Sank...)
   counterparty: string | null;
   label: string | null;
   matchingKey: string;
@@ -86,11 +86,27 @@ export function guessMapping(headers: string[]): ColumnMapping {
     currency: find(['currency', 'devise']),
     valueDate: find(['date', 'value_date', 'date_oper', 'date_regl']),
     counterparty: find(['partner', 'operateur', 'partenaire', 'merchant', 'marchand']),
-    // Canal (Orange, Moov...) — distinct de la plateforme de paiement ci-dessous.
-    category: find(['channel', 'canal', 'category', 'categorie']),
-    // Plateforme de paiement (mobile, web, USSD...) — heuristique séparée
-    // pour ne jamais deviner la même colonne source que le canal.
-    portal: find(['portal', 'portail', 'device', 'ussd']),
+    // Canal : support de paiement (mobile, web, TPE, guichet, USSD...).
+    category: find([
+      'channel',
+      'canal',
+      'category',
+      'categorie',
+      'platform_type',
+      'support',
+      'device',
+      'ussd',
+    ]),
+    // Moyen de paiement (Orange, Moov, Sank...) — heuristique séparée pour
+    // ne jamais deviner la même colonne source que le canal.
+    paymentMethod: find([
+      'payment_method',
+      'paymentmethod',
+      'moyen',
+      'mode_paiement',
+      'wallet',
+      'third_party_module',
+    ]),
     label: find(['label', 'libelle', 'statut', 'status']),
   };
 }
@@ -158,7 +174,7 @@ export function normalizeRows(
       currency: get(row, mapping.currency) ?? 'XOF',
       valueDate,
       category: get(row, mapping.category) ?? null,
-      portal: get(row, mapping.portal) ?? null,
+      paymentMethod: get(row, mapping.paymentMethod) ?? null,
       counterparty: get(row, mapping.counterparty) ?? null,
       label: get(row, mapping.label) ?? null,
       matchingKey: key,

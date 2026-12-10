@@ -17,8 +17,8 @@ export interface ColumnMapping {
   amount?: string;
   currency?: string;
   valueDate?: string;
-  category?: string; // canal (Orange, Moov, Telecel, Sank, Coris...)
-  portal?: string; // plateforme de paiement (mobile, web, USSD...)
+  category?: string; // canal : support de paiement (mobile, web, TPE, guichet...)
+  paymentMethod?: string; // moyen de paiement (Orange, Moov, Telecel, Sank, Coris...)
   counterparty?: string;
   label?: string;
 }
