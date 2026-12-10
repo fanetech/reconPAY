@@ -49,6 +49,7 @@ backend/prisma/sample-data/
 
 # Claude Code harness
 .claude/
+.omc/
 
 # Playwright MCP scratch (screenshots, snapshots from manual UI verification)
 .playwright-mcp/
