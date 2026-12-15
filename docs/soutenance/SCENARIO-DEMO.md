@@ -17,7 +17,7 @@ Les chiffres ci-dessous ont été obtenus en jouant le parcours par l'API de l'a
 
 ## Résultats attendus
 
-**49 lignes rapprochées sur 58 (84 %), 13 écarts :**
+**96 lignes rapprochées sur 116 (82,8 %), 13 écarts :** le taux compte les lignes des deux côtés (58 transactions + 58 règlements), pas les seules transactions.
 
 | Type | Nombre |
 |---|---|
@@ -51,7 +51,7 @@ Les chiffres ci-dessous ont été obtenus en jouant le parcours par l'API de l'a
 | Onglet **Sources** : charger le fichier Orange, **Charger en attente** | Aperçu avant chargement, colonnes reconnues automatiquement |
 | **Valider le chargement** → **Valider** dans la fenêtre de confirmation | 20 lignes |
 | Charger et valider Moov, puis Wave | Formats et dates différents, tous reconnus |
-| Onglet **Rapprochement** → **Lancer le rapprochement** | 84 %, 49 rapprochées, 13 écarts |
+| Onglet **Rapprochement** → **Lancer le rapprochement** | 82,8 %, 96 rapprochées, 13 écarts |
 | Sous-onglet **Écarts détectés** | Les 5 types ; un écart Délai avec sa raison (« Hors fenêtre : 4 jours (max 2) ») |
 
 **À dire** : « Trois partenaires, trois formats. Le système compare la référence, le montant puis la date, et classe chaque écart avec sa raison. Il ne corrige rien. »
