@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -10,6 +11,7 @@ import {
   DiscrepancyStatus,
   DiscrepancyType,
   Prisma,
+  Role,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { toCsv, toExcel } from './export.util';
@@ -41,6 +43,27 @@ import {
  * Parcours : OPEN → IN_PROGRESS → TO_ADJUST → RESOLVED, avec sortie possible
  * vers DISCARDED (faux écart) ou ESCALATED (cas à arbitrer).
  */
+/** Auteur d'une action : le rôle décide de la reprise, l'id de l'attribution. */
+export interface Actor {
+  userId: string;
+  role: Role;
+}
+
+/**
+ * Un écart escaladé attend l'arbitrage d'un superviseur ; un écart en cours
+ * appartient à celui qui l'a pris en charge. Un superviseur garde la main sur
+ * les deux, faute de quoi l'écart d'un analyste absent resterait bloqué.
+ */
+export function mayTreat(d: CampaignDiscrepancy, actor: Actor): boolean {
+  if (actor.role === Role.SUPERVISOR) return true;
+  if (d.status === DiscrepancyStatus.ESCALATED) return false;
+  return !(
+    d.status === DiscrepancyStatus.IN_PROGRESS &&
+    d.assignedTo &&
+    d.assignedTo !== actor.userId
+  );
+}
+
 @Injectable()
 export class DiscrepancyService {
   private readonly logger = new Logger(DiscrepancyService.name);
@@ -241,7 +264,11 @@ export class DiscrepancyService {
    * savoir laquelle il traite.
    */
   private async enrichDiscrepancies<
-    T extends { leftEntryId: string | null; rightEntryId: string | null },
+    T extends {
+      leftEntryId: string | null;
+      rightEntryId: string | null;
+      assignedTo: string | null;
+    },
   >(discrepancies: T[]) {
     const ids = discrepancies
       .flatMap((d) => [d.leftEntryId, d.rightEntryId])
@@ -261,8 +288,23 @@ export class DiscrepancyService {
       : [];
     const byId = new Map(entries.map((e) => [e.id, e]));
 
+    // Le nom de l'attributaire évite d'afficher « un autre utilisateur ».
+    const userIds = [
+      ...new Set(
+        discrepancies.map((d) => d.assignedTo).filter((x): x is string => Boolean(x)),
+      ),
+    ];
+    const users = userIds.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: userIds } },
+          select: { id: true, fullName: true },
+        })
+      : [];
+    const nameById = new Map(users.map((u) => [u.id, u.fullName]));
+
     return discrepancies.map((d) => ({
       ...d,
+      assignedToName: d.assignedTo ? (nameById.get(d.assignedTo) ?? null) : null,
       left: d.leftEntryId ? (byId.get(d.leftEntryId) ?? null) : null,
       right: d.rightEntryId ? (byId.get(d.rightEntryId) ?? null) : null,
     }));
@@ -440,6 +482,15 @@ export class DiscrepancyService {
     });
   }
 
+  private assertMayTreat(d: CampaignDiscrepancy, actor: Actor): void {
+    if (mayTreat(d, actor)) return;
+    throw new ForbiddenException(
+      d.status === DiscrepancyStatus.ESCALATED
+        ? "Écart escaladé : seul un superviseur peut l'arbitrer."
+        : 'Cet écart est pris en charge par un autre utilisateur.',
+    );
+  }
+
   /**
    * Proposition d'ajustement financier : l'instructeur consigne le montant et
    * sa justification, puis la ligne part en validation. Il ne clôture pas
@@ -449,7 +500,7 @@ export class DiscrepancyService {
     campaignId: string,
     id: string,
     dto: ProposeAdjustmentDto,
-    userId: string,
+    actor: Actor,
   ) {
     const d = await this.get(campaignId, id);
     if (
@@ -460,9 +511,13 @@ export class DiscrepancyService {
         "Cet écart n'est plus au stade de l'instruction.",
       );
     }
+    this.assertMayTreat(d, actor);
     const data: Prisma.CampaignDiscrepancyUpdateInput = {
       status: DiscrepancyStatus.TO_ADJUST,
-      resolvedBy: userId,
+      resolvedBy: actor.userId,
+      // Proposer sans prise en charge préalable attribue l'écart : un refus
+      // le renverra à son proposant et à lui seul.
+      assignedTo: d.assignedTo ?? actor.userId,
       comment: dto.comment,
     };
     // Le montant reste facultatif : tous les écarts ne portent pas un gap
@@ -523,6 +578,7 @@ export class DiscrepancyService {
       data: {
         status: DiscrepancyStatus.IN_PROGRESS,
         resolvedBy: null,
+        assignedTo: d.resolvedBy ?? d.assignedTo,
         comment: `Ajustement refusé : ${dto.comment}`,
       },
     });
@@ -533,7 +589,7 @@ export class DiscrepancyService {
     campaignId: string,
     id: string,
     dto: DiscardDto,
-    userId: string,
+    actor: Actor,
   ) {
     const d = await this.get(campaignId, id);
     if (
@@ -542,11 +598,12 @@ export class DiscrepancyService {
     ) {
       throw new BadRequestException('Cet écart est déjà clôturé.');
     }
+    this.assertMayTreat(d, actor);
     return this.prisma.campaignDiscrepancy.update({
       where: { id },
       data: {
         status: DiscrepancyStatus.DISCARDED,
-        resolvedBy: userId,
+        resolvedBy: actor.userId,
         comment: dto.comment,
       },
     });
@@ -557,19 +614,36 @@ export class DiscrepancyService {
     campaignId: string,
     id: string,
     dto: EscalateDiscrepancyDto,
-    userId: string,
+    actor: Actor,
   ) {
     const d = await this.get(campaignId, id);
     if (d.status === DiscrepancyStatus.RESOLVED) {
       throw new BadRequestException('Cet écart est déjà clôturé.');
     }
+    this.assertMayTreat(d, actor);
     return this.prisma.campaignDiscrepancy.update({
       where: { id },
       data: {
         status: DiscrepancyStatus.ESCALATED,
-        assignedTo: d.assignedTo ?? userId,
+        assignedTo: d.assignedTo ?? actor.userId,
         comment: dto.comment ?? d.comment,
       },
+    });
+  }
+
+  /**
+   * Reprise d'un écart escaladé par un superviseur : sans cette étape,
+   * ESCALATED serait une impasse. L'écart repasse en instruction et suit
+   * ensuite le parcours normal (RG-06/07 inchangés).
+   */
+  async reopenEscalated(campaignId: string, id: string, userId: string) {
+    const d = await this.get(campaignId, id);
+    if (d.status !== DiscrepancyStatus.ESCALATED) {
+      throw new BadRequestException('Seul un écart escaladé peut être repris.');
+    }
+    return this.prisma.campaignDiscrepancy.update({
+      where: { id },
+      data: { status: DiscrepancyStatus.IN_PROGRESS, assignedTo: userId },
     });
   }
 
@@ -588,10 +662,11 @@ export class DiscrepancyService {
   async batchAction(
     campaignId: string,
     dto: BatchActionDto,
-    userId: string,
+    actor: Actor,
   ): Promise<{ updated: number; skipped: number }> {
     const unique = [...new Set(dto.ids)];
     if (unique.length === 0) return { updated: 0, skipped: 0 };
+    const userId = actor.userId;
 
     if (dto.action === 'take') {
       const { count } = await this.prisma.campaignDiscrepancy.updateMany({
@@ -607,12 +682,16 @@ export class DiscrepancyService {
           'Une justification est requise pour écarter en lot.',
         );
       }
-      const { count } = await this.prisma.campaignDiscrepancy.updateMany({
+      const open = await this.prisma.campaignDiscrepancy.findMany({
         where: {
           id: { in: unique },
           campaignId,
           status: { notIn: [DiscrepancyStatus.RESOLVED, DiscrepancyStatus.DISCARDED] },
         },
+      });
+      const allowed = open.filter((d) => mayTreat(d, actor)).map((d) => d.id);
+      const { count } = await this.prisma.campaignDiscrepancy.updateMany({
+        where: { id: { in: allowed } },
         data: {
           status: DiscrepancyStatus.DISCARDED,
           resolvedBy: userId,
@@ -636,7 +715,7 @@ export class DiscrepancyService {
       },
     });
     let updated = 0;
-    for (const d of candidates) {
+    for (const d of candidates.filter((c) => mayTreat(c, actor))) {
       await this.prisma.campaignDiscrepancy.update({
         where: { id: d.id },
         data: {

@@ -296,6 +296,63 @@ else
   ko "Filtre par canal: aucune catégorie exploitable sur les écarts existants"
 fi
 
+echo "════════ 4g. ARBITRAGE D'UN ÉCART ESCALADÉ & ATTRIBUTION ════════"
+# Un écart escaladé attend un superviseur ; un écart en cours appartient à son
+# attributaire. Le superviseur garde la main sur les deux.
+docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name='E2E arbitrage';" >/dev/null 2>&1
+CID7=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns" -H "Content-Type: application/json" -d '{"name":"E2E arbitrage","type":"TRANSACTION_SETTLEMENT"}' | jq_get id)
+SL7=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID7/sources" -H "Content-Type: application/json" -d '{"label":"Transactions","kind":"CSV","side":"LEFT"}' | jq_get id)
+SR7=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID7/sources" -H "Content-Type: application/json" -d '{"label":"Reglements","kind":"CSV","side":"RIGHT"}' | jq_get id)
+printf 'ref;montant;date\nARB-001;10000;2026-08-01\nARB-002;20000;2026-08-01\nARB-003;30000;2026-08-01\nARB-004;40000;2026-08-01\n' > /tmp/e2e_arb_left.csv
+printf 'ref;montant;date\nARB-001;10000;2026-08-08\nARB-002;20000;2026-08-08\nARB-003;30000;2026-08-08\nARB-004;40000;2026-08-08\n' > /tmp/e2e_arb_right.csv
+UL7=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID7/sources/$SL7/upload" -F "file=@/tmp/e2e_arb_left.csv")
+UR7=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID7/sources/$SR7/upload" -F "file=@/tmp/e2e_arb_right.csv")
+curl -s -o /dev/null -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID7/batches/$(echo "$UL7" | jq_get batchId)/commit"
+curl -s -o /dev/null -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID7/batches/$(echo "$UR7" | jq_get batchId)/commit"
+curl -s -o /dev/null -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID7/match/run" -H "Content-Type: application/json" -d '{"mode":"GLOBAL"}'
+D7="$F/api/backend/campaigns/$CID7/discrepancies"
+A7=$(curl -s -b /tmp/an.txt "$D7" | python3 -c 'import sys,json;print(" ".join(x["id"] for x in json.load(sys.stdin)["items"]))')
+set -- $A7; E1=$1; E2=$2; E3=$3; E4=$4
+post(){ curl -s -o /dev/null -w '%{http_code}' -b "$1" -X POST "$D7/$2/$3" -H "Content-Type: application/json" -d "${4:-{\}}"; }
+state(){ curl -s -b /tmp/sup.txt "$D7?pageSize=50" | python3 -c "import sys,json;print(next(x['status'] for x in json.load(sys.stdin)['items'] if x['id']=='$1'))"; }
+
+# Escalade par l'analyste : il ne peut plus rien faire dessus, le superviseur reprend.
+post /tmp/an.txt $E1 escalate >/dev/null
+[ "$(state $E1)" = "ESCALATED" ] && ok "Écart escaladé par l'analyste (ESCALATED)" || ko "Escalade ($(state $E1))"
+[ "$(post /tmp/an.txt $E1 discard '{"comment":"tentative analyste"}')" = "403" ] && ok "Analyste: écarter un écart escaladé refusé (403)" || ko "Analyste discard sur escaladé"
+[ "$(post /tmp/an.txt $E1 reopen)" = "403" ] && ok "Analyste: reprise d'un écart escaladé refusée (403)" || ko "Analyste reopen"
+[ "$(post /tmp/sup.txt $E1 reopen)" = "201" ] && ok "Superviseur: reprend l'arbitrage (→ EN COURS)" || ko "Superviseur reopen"
+[ "$(state $E1)" = "IN_PROGRESS" ] && ok "Écart repris: statut IN_PROGRESS" || ko "Statut après reprise ($(state $E1))"
+
+# L'analyste qui avait escaladé n'a plus la main sur l'écart repris.
+[ "$(post /tmp/an.txt $E1 escalate)" = "403" ] && ok "Analyste: ré-escalader l'écart repris refusé (403)" || ko "Analyste escalate sur écart repris"
+[ "$(post /tmp/an.txt $E1 propose '{"comment":"tentative analyste"}')" = "403" ] && ok "Analyste: proposer sur l'écart repris refusé (403)" || ko "Analyste propose sur écart repris"
+[ "$(post /tmp/an.txt $E1 discard '{"comment":"tentative analyste"}')" = "403" ] && ok "Analyste: écarter l'écart repris refusé (403)" || ko "Analyste discard sur écart repris"
+[ "$(state $E1)" = "IN_PROGRESS" ] && ok "Écart repris inchangé après les tentatives de l'analyste" || ko "Écart modifié ($(state $E1))"
+
+# Même règle dans le lot : l'écart d'un autre est ignoré (skipped), pas forcé.
+bl=$(curl -s -b /tmp/an.txt -X POST "$D7/batch" -H "Content-Type: application/json" -d "{\"ids\":[\"$E1\"],\"action\":\"discard\",\"comment\":\"lot analyste\"}")
+[ "$(echo "$bl" | jq_get updated)" = "0" ] && [ "$(echo "$bl" | jq_get skipped)" = "1" ] && ok "Lot analyste: écart d'un autre ignoré (updated=0, skipped=1)" || ko "Lot sur écart d'autrui ($bl)"
+bv=$(curl -s -b /tmp/an.txt -X POST "$D7/batch" -H "Content-Type: application/json" -d "{\"ids\":[\"$E1\"],\"action\":\"validate-timing\"}")
+[ "$(echo "$bv" | jq_get updated)" = "0" ] && ok "Lot TIMING: écart d'un autre ignoré" || ko "Lot validate-timing sur écart d'autrui ($bv)"
+
+# Un analyste traite l'écart qu'il a pris en charge, pas celui d'un autre.
+post /tmp/an.txt $E2 take >/dev/null
+[ "$(post /tmp/an.txt $E2 propose '{"comment":"ajustement proposé par l analyste"}')" = "201" ] && ok "Analyste: traite l'écart qu'il a pris en charge" || ko "Analyste sur son propre écart"
+post /tmp/sup.txt $E3 take >/dev/null
+an3=$(curl -s -b /tmp/an.txt "$D7?pageSize=50" | python3 -c "import sys,json;print(next(x.get('assignedToName') or '' for x in json.load(sys.stdin)['items'] if x['id']=='$E3'))")
+[ -n "$an3" ] && ok "Liste: le nom de l'attributaire accompagne l'écart pris en charge" || ko "Nom de l'attributaire absent"
+[ "$(post /tmp/an.txt $E3 discard '{"comment":"tentative analyste"}')" = "403" ] && ok "Analyste: écart pris en charge par le superviseur → refusé (403)" || ko "Analyste sur écart du superviseur"
+
+# Le superviseur garde un droit de reprise sur l'écart en cours d'un analyste.
+post /tmp/an.txt $E4 take >/dev/null
+[ "$(post /tmp/sup.txt $E4 discard '{"comment":"reprise superviseur"}')" = "201" ] && ok "Superviseur: garde la main sur l'écart en cours d'un analyste" || ko "Superviseur sur écart d'analyste"
+
+# Après refus d'un ajustement, la main revient au proposant seul.
+post /tmp/sup.txt $E2 reject '{"comment":"à reprendre"}' >/dev/null
+[ "$(state $E2)" = "IN_PROGRESS" ] && ok "Refus d'ajustement: l'écart repasse en cours" || ko "Statut après refus ($(state $E2))"
+[ "$(post /tmp/an.txt $E2 propose '{"comment":"nouvelle proposition de l analyste"}')" = "201" ] && ok "Refus d'ajustement: la main revient au proposant" || ko "Proposant après refus"
+
 echo "════════ 5. SUGGESTIONS PAR SIMILARITÉ ════════"
 sg=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/match/suggestions" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("list" if isinstance(d,list) else "err")')
 [ "$sg" = "list" ] && ok "Endpoint suggestions (liste scorée, déterministe)" || ko "Suggestions ($sg)"
@@ -533,7 +590,7 @@ ncamp=$(curl -s -b /tmp/e2eorg.txt "$F/api/backend/campaigns" | python3 -c 'impo
 [ "$ncamp" = "0" ] && ok "Nouvelle structure : 0 campagne visible (isolation)" || ko "Cloisonnement campagnes ($ncamp)"
 
 echo "════════ NETTOYAGE ════════"
-docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name IN ('E2E demo', 'E2E garde-fou alertes'); DELETE FROM \"RuleConfig\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"AuditLog\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"User\" WHERE email='admin@e2e-org.test'; DELETE FROM \"Organization\" WHERE name='E2E Structure';" >/dev/null 2>&1
+docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name IN ('E2E demo', 'E2E garde-fou alertes', 'E2E arbitrage'); DELETE FROM \"RuleConfig\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"AuditLog\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"User\" WHERE email='admin@e2e-org.test'; DELETE FROM \"Organization\" WHERE name='E2E Structure';" >/dev/null 2>&1
 echo "  (campagne E2E + structure E2E purgées)"
 
 echo ""

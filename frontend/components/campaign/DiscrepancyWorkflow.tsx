@@ -1,7 +1,8 @@
 'use client';
 
+import { toast } from '@/lib/toast';
 import { useCallback, useEffect, useState } from 'react';
-import { CircleSlash, Download, Hand, Loader2, RefreshCw, Search, ShieldAlert, X } from 'lucide-react';
+import { CircleSlash, Download, Hand, Loader2, RefreshCw, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PaginationBar } from '@/components/pagination-bar';
@@ -35,6 +36,7 @@ interface Discrepancy {
   status: string;
   amountGap: string | null;
   assignedTo: string | null;
+  assignedToName: string | null;
   resolvedBy: string | null;
   validatedBy: string | null;
   comment: string | null;
@@ -44,6 +46,16 @@ interface Discrepancy {
 }
 
 const ALL = '__all__';
+
+const ACTION_DONE: Record<string, string> = {
+  take: 'Écart pris en charge.',
+  propose: 'Proposition envoyée pour validation.',
+  validate: 'Ajustement validé.',
+  reject: 'Ajustement refusé.',
+  discard: 'Écart écarté.',
+  escalate: 'Écart escaladé à un superviseur.',
+  reopen: 'Arbitrage repris.',
+};
 
 /**
  * Seul FEES porte un véritable écart de montant : c'est le seul type que le
@@ -126,6 +138,17 @@ const BATCH_ELIGIBLE: Record<'take' | 'discard' | 'validate-timing', (d: Discrep
 };
 
 /**
+ * Miroir de `mayTreat` côté serveur : un écart escaladé attend un superviseur,
+ * un écart en cours appartient à son attributaire (le superviseur garde la
+ * main sur les deux).
+ */
+function mayTreat(d: Discrepancy, role: string, userId: string): boolean {
+  if (role === 'SUPERVISOR') return true;
+  if (d.status === 'ESCALATED') return false;
+  return !(d.status === 'IN_PROGRESS' && d.assignedTo && d.assignedTo !== userId);
+}
+
+/**
  * Traitement des écarts et validation des ajustements financiers.
  *
  * Un ajustement financier acte qu'un écart de montant est justifié et clôture
@@ -149,7 +172,6 @@ export function DiscrepancyWorkflow({
   const [status, setStatus] = useState(ALL);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
   const PAGE_SIZE = 30;
   const [page, setPage] = useState(1);
@@ -176,7 +198,6 @@ export function DiscrepancyWorkflow({
   // avec la pagination, pas de sélection "toutes pages").
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [batchBusy, setBatchBusy] = useState(false);
-  const [batchMsg, setBatchMsg] = useState<string | null>(null);
   // Justification commune, saisie une fois avant de confirmer un écart en lot.
   const [batchDiscardNote, setBatchDiscardNote] = useState<string | null>(null);
 
@@ -284,7 +305,6 @@ export function DiscrepancyWorkflow({
     body?: Record<string, unknown>,
   ): Promise<void> {
     setBusyId(id);
-    setError(null);
     try {
       const res = await fetch(
         `/api/backend/campaigns/${campaignId}/discrepancies/${id}/${action}`,
@@ -298,10 +318,11 @@ export function DiscrepancyWorkflow({
         const d = await res.json().catch(() => ({}));
         // Le message serveur porte la raison métier (séparation des tâches,
         // statut incompatible…) : on l'affiche tel quel.
-        setError(
+        toast.error(
           Array.isArray(d.message) ? d.message.join(' ') : d.message ?? 'Action refusée.',
         );
       } else {
+        toast.success(ACTION_DONE[action] ?? 'Action effectuée.');
         setForm(null);
         setSuggestion(null);
         await load();
@@ -359,7 +380,6 @@ export function DiscrepancyWorkflow({
     const ids = items.filter(BATCH_ELIGIBLE[action]).filter((d) => selected.has(d.id)).map((d) => d.id);
     if (ids.length === 0) return;
     setBatchBusy(true);
-    setBatchMsg(null);
     try {
       const res = await fetch(`/api/backend/campaigns/${campaignId}/discrepancies/batch`, {
         method: 'POST',
@@ -368,13 +388,13 @@ export function DiscrepancyWorkflow({
       });
       const d = await res.json().catch(() => ({}));
       if (res.ok) {
-        setBatchMsg(
+        (d.updated > 0 ? toast.success : toast.info)(
           `${d.updated} écart(s) traité(s)` +
             (d.skipped > 0 ? `, ${d.skipped} ignoré(s) (statut incompatible).` : '.'),
         );
         setBatchDiscardNote(null);
       } else {
-        setBatchMsg(Array.isArray(d.message) ? d.message.join(' ') : d.message ?? 'Action refusée.');
+        toast.error(Array.isArray(d.message) ? d.message.join(' ') : d.message ?? 'Action refusée.');
       }
       await load();
       await loadCounts();
@@ -388,9 +408,10 @@ export function DiscrepancyWorkflow({
   const canTreat = role === 'ANALYST' || role === 'SUPERVISOR';
   const isSupervisor = role === 'SUPERVISOR';
 
-  const takeableIds = items.filter(BATCH_ELIGIBLE.take).map((d) => d.id);
-  const timingIds = items.filter(BATCH_ELIGIBLE['validate-timing']).map((d) => d.id);
-  const discardableIds = items.filter(BATCH_ELIGIBLE.discard).map((d) => d.id);
+  const treatable = items.filter((d) => mayTreat(d, role, userId));
+  const takeableIds = treatable.filter(BATCH_ELIGIBLE.take).map((d) => d.id);
+  const timingIds = treatable.filter(BATCH_ELIGIBLE['validate-timing']).map((d) => d.id);
+  const discardableIds = treatable.filter(BATCH_ELIGIBLE.discard).map((d) => d.id);
   const selectableIds = [...new Set([...takeableIds, ...timingIds, ...discardableIds])];
   const allSelected = selectableIds.length > 0 && selected.size === selectableIds.length;
   const selectedTake = [...selected].filter((id) => takeableIds.includes(id)).length;
@@ -680,17 +701,7 @@ export function DiscrepancyWorkflow({
               </div>
             )}
 
-            {batchMsg && (
-              <p className="w-full text-sm text-muted-foreground">{batchMsg}</p>
-            )}
           </div>
-        )}
-
-        {error && (
-          <p className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-            {error}
-          </p>
         )}
 
         <div className="rounded-lg border">
@@ -717,6 +728,12 @@ export function DiscrepancyWorkflow({
                 const awaitingValidation = d.status === 'TO_ADJUST';
                 const instructing =
                   d.status === 'OPEN' || d.status === 'IN_PROGRESS';
+                // Écart en cours attribué à quelqu'un d'autre : lecture seule.
+                const lockedByOther =
+                  canTreat &&
+                  d.status === 'IN_PROGRESS' &&
+                  !mayTreat(d, role, userId);
+                const canAct = canTreat && mayTreat(d, role, userId);
 
                 const selectable = selectableIds.includes(d.id);
                 const ref = d.left?.externalRef ?? d.right?.externalRef ?? '—';
@@ -791,7 +808,7 @@ export function DiscrepancyWorkflow({
                         {/* Action principale : pleine largeur, une seule à la
                             fois selon l'étape (prise en charge → proposer,
                             ou validation d'un ajustement en attente). */}
-                        {canTreat && d.status === 'OPEN' && (
+                        {canAct && d.status === 'OPEN' && (
                           <Button
                             size="sm"
                             variant="outline"
@@ -808,7 +825,26 @@ export function DiscrepancyWorkflow({
                             plus : un clic envoie directement ce motif comme
                             justification (RG-08 respecté sans redemander à
                             l'utilisateur une explication déjà connue). */}
-                        {canTreat && instructing && d.type === 'TIMING' && (
+                        {isSupervisor && d.status === 'ESCALATED' && (
+                          <Button
+                            size="sm"
+                            disabled={busy}
+                            onClick={() => act(d.id, 'reopen')}
+                          >
+                            Reprendre l&apos;arbitrage
+                          </Button>
+                        )}
+                        {lockedByOther && (
+                          <span className="text-xs italic text-muted-foreground">
+                            Pris en charge par {d.assignedToName ?? 'un autre utilisateur'}.
+                          </span>
+                        )}
+                        {!isSupervisor && d.status === 'ESCALATED' && (
+                          <span className="text-xs italic text-muted-foreground">
+                            En attente d&apos;arbitrage par un superviseur.
+                          </span>
+                        )}
+                        {canAct && instructing && d.type === 'TIMING' && (
                           <Button
                             size="sm"
                             disabled={busy}
@@ -821,7 +857,7 @@ export function DiscrepancyWorkflow({
                             Valider le délai
                           </Button>
                         )}
-                        {canTreat && instructing && d.type !== 'TIMING' && (
+                        {canAct && instructing && d.type !== 'TIMING' && (
                           <Button
                             size="sm"
                             disabled={busy}
@@ -886,7 +922,7 @@ export function DiscrepancyWorkflow({
                         {/* Actions secondaires : discrètes, alignées sur une
                             ligne, séparées de l'action principale par la
                             bordure plutôt que par du texte en gras. */}
-                        {canTreat &&
+                        {canAct &&
                           (instructing ||
                             (d.status !== 'RESOLVED' && d.status !== 'ESCALATED')) && (
                             <div className="flex items-center gap-3 border-t pt-1.5 text-xs">

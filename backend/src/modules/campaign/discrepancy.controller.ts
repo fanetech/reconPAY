@@ -156,7 +156,7 @@ export class DiscrepancyController {
     @Body() dto: BatchActionDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.service.batchAction(campaignId, dto, user.userId);
+    return this.service.batchAction(campaignId, dto, user);
   }
 
   @Roles(Role.ANALYST, Role.SUPERVISOR)
@@ -179,7 +179,7 @@ export class DiscrepancyController {
     @Body() dto: ProposeAdjustmentDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.service.proposeAdjustment(campaignId, id, dto, user.userId);
+    return this.service.proposeAdjustment(campaignId, id, dto, user);
   }
 
   /** RG-06 : la validation d'un ajustement financier est réservée au superviseur. */
@@ -215,7 +215,7 @@ export class DiscrepancyController {
     @Body() dto: DiscardDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.service.discard(campaignId, id, dto, user.userId);
+    return this.service.discard(campaignId, id, dto, user);
   }
 
   @Roles(Role.ANALYST, Role.SUPERVISOR)
@@ -227,6 +227,17 @@ export class DiscrepancyController {
     @Body() dto: EscalateDiscrepancyDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.service.escalate(campaignId, id, dto, user.userId);
+    return this.service.escalate(campaignId, id, dto, user);
+  }
+
+  @Roles(Role.SUPERVISOR)
+  @Audit('DISCREPANCY_REOPEN_ESCALATED', 'CampaignDiscrepancy')
+  @Post(':id/reopen')
+  reopen(
+    @Param('campaignId') campaignId: string,
+    @Param('id') id: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.reopenEscalated(campaignId, id, user.userId);
   }
 }
