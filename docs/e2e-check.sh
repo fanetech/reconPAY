@@ -313,7 +313,7 @@ curl -s -o /dev/null -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID7/matc
 D7="$F/api/backend/campaigns/$CID7/discrepancies"
 A7=$(curl -s -b /tmp/an.txt "$D7" | python3 -c 'import sys,json;print(" ".join(x["id"] for x in json.load(sys.stdin)["items"]))')
 set -- $A7; E1=$1; E2=$2; E3=$3; E4=$4
-post(){ curl -s -o /dev/null -w '%{http_code}' -b "$1" -X POST "$D7/$2/$3" -H "Content-Type: application/json" -d "${4:-{\}}"; }
+post(){ local body="${4:-}"; [ -z "$body" ] && body='{}'; curl -s -o /dev/null -w '%{http_code}' -b "$1" -X POST "$D7/$2/$3" -H "Content-Type: application/json" -d "$body"; }
 state(){ curl -s -b /tmp/sup.txt "$D7?pageSize=50" | python3 -c "import sys,json;print(next(x['status'] for x in json.load(sys.stdin)['items'] if x['id']=='$1'))"; }
 
 # Escalade par l'analyste : il ne peut plus rien faire dessus, le superviseur reprend.
@@ -352,6 +352,19 @@ post /tmp/an.txt $E4 take >/dev/null
 post /tmp/sup.txt $E2 reject '{"comment":"à reprendre"}' >/dev/null
 [ "$(state $E2)" = "IN_PROGRESS" ] && ok "Refus d'ajustement: l'écart repasse en cours" || ko "Statut après refus ($(state $E2))"
 [ "$(post /tmp/an.txt $E2 propose '{"comment":"nouvelle proposition de l analyste"}')" = "201" ] && ok "Refus d'ajustement: la main revient au proposant" || ko "Proposant après refus"
+
+echo "════════ 4h. HISTORIQUE DES APPARIEMENTS MANUELS ════════"
+M7="$F/api/backend/campaigns/$CID7/match"
+h0=$(curl -s -b /tmp/an.txt "$M7/manual-history" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)))')
+[ "$h0" = "0" ] && ok "Historique vide avant tout appariement manuel" || ko "Historique initial ($h0)"
+UN=$(curl -s -b /tmp/an.txt "$M7/unmatched")
+ML=$(echo "$UN" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["left"][0]["id"])')
+MR=$(echo "$UN" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["right"][0]["id"])')
+curl -s -o /dev/null -b /tmp/an.txt -X POST "$M7/manual" -H "Content-Type: application/json" -d "{\"leftId\":\"$ML\",\"rightId\":\"$MR\"}"
+hist=$(curl -s -b /tmp/an.txt "$M7/manual-history")
+[ "$(echo "$hist" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)))')" = "1" ] && ok "Appariement manuel listé dans l'historique" || ko "Historique après appariement ($hist)"
+[ "$(echo "$hist" | python3 -c 'import sys,json;h=json.load(sys.stdin)[0];print(bool(h["left"]) and bool(h["right"]))')" = "True" ] && ok "Historique: références gauche et droite présentes" || ko "Références de l'historique"
+[ "$(echo "$hist" | python3 -c 'import sys,json;print(json.load(sys.stdin)[0]["matchedBy"])')" = "Awa Analyste" ] && ok "Historique: auteur de l'appariement (Awa Analyste)" || ko "Auteur de l'historique"
 
 echo "════════ 5. SUGGESTIONS PAR SIMILARITÉ ════════"
 sg=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/match/suggestions" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("list" if isinstance(d,list) else "err")')
@@ -580,7 +593,7 @@ rm -f /tmp/e2e_left.csv /tmp/e2e_right.csv
 
 echo "════════ 10. MULTI-STRUCTURES (isolation) ════════"
 # Pré-nettoyage (rejouabilité du script)
-docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"RuleConfig\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"AuditLog\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"User\" WHERE email='admin@e2e-org.test'; DELETE FROM \"Organization\" WHERE name='E2E Structure';" >/dev/null 2>&1
+docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"RuleConfig\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"AuditLog\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"User\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"Organization\" WHERE name='E2E Structure';" >/dev/null 2>&1
 REG=$(curl -s -c /tmp/e2eorg.txt -X POST $F/api/auth/register -H "Content-Type: application/json" -d '{"organizationName":"E2E Structure","fullName":"E2E Admin","email":"admin@e2e-org.test","password":"Password123!"}')
 role=$(echo "$REG" | python3 -c 'import sys,json;print(json.load(sys.stdin)["user"]["role"])' 2>/dev/null)
 [ "$role" = "ADMIN" ] && ok "Inscription structure → créateur ADMIN" || ko "Inscription structure ($role)"
@@ -589,8 +602,59 @@ nusers=$(curl -s -b /tmp/e2eorg.txt "$F/api/backend/admin/users" | python3 -c 'i
 ncamp=$(curl -s -b /tmp/e2eorg.txt "$F/api/backend/campaigns" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)))')
 [ "$ncamp" = "0" ] && ok "Nouvelle structure : 0 campagne visible (isolation)" || ko "Cloisonnement campagnes ($ncamp)"
 
+echo "════════ 10b. MOT DE PASSE TEMPORAIRE & PREMIÈRE CONNEXION ════════"
+# L'adresse en .test n'est jamais routée : le service d'email l'écarte, aucun
+# envoi réel n'est tenté (emailSent=false attendu ici).
+NU=$(curl -s -b /tmp/e2eorg.txt -X POST "$F/api/backend/admin/users" -H "Content-Type: application/json" -d '{"email":"analyste@e2e-org.test","fullName":"E2E Analyste","role":"ANALYST"}')
+NUID=$(echo "$NU" | jq_get id)
+[ -n "$NUID" ] && ok "Création d'un utilisateur sans mot de passe saisi par l'admin" || ko "Création utilisateur ($NU)"
+[ "$(echo "$NU" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("passwordHash" in d or "password" in d)')" = "False" ] && ok "La réponse ne contient aucun mot de passe" || ko "Fuite de mot de passe dans la réponse"
+[ "$(echo "$NU" | jq_get emailSent)" = "False" ] && ok "Email non envoyé vers un domaine réservé (.test) : signalé par emailSent=false" || ko "emailSent ($NU)"
+flag=$(docker exec postgres-container psql -U reconciliation -d reconciliation -Atc "SELECT \"mustChangePassword\" FROM \"User\" WHERE email='analyste@e2e-org.test'")
+[ "$flag" = "t" ] && ok "Compte créé avec mustChangePassword=true" || ko "Drapeau mustChangePassword ($flag)"
+# Mot de passe connu pour la suite (copie du hash de l'admin e2e : Password123!).
+docker exec postgres-container psql -U reconciliation -d reconciliation -c "UPDATE \"User\" SET \"passwordHash\" = (SELECT \"passwordHash\" FROM \"User\" WHERE email='admin@e2e-org.test') WHERE email='analyste@e2e-org.test'" >/dev/null 2>&1
+LG=$(curl -s -c /tmp/e2enew.txt -X POST $F/api/auth/login -H "Content-Type: application/json" -d '{"email":"analyste@e2e-org.test","password":"Password123!"}')
+[ "$(echo "$LG" | python3 -c 'import sys,json;print(json.load(sys.stdin)["user"]["mustChangePassword"])')" = "True" ] && ok "Connexion: le profil signale le changement obligatoire" || ko "Login mustChangePassword ($LG)"
+
+# Tant que le mot de passe n'est pas changé : tout est bloqué sauf profil / changement / déconnexion.
+blk=$(curl -s -b /tmp/e2enew.txt "$F/api/backend/campaigns")
+[ "$(echo "$blk" | jq_get code)" = "PASSWORD_CHANGE_REQUIRED" ] && ok "Action bloquée (403 PASSWORD_CHANGE_REQUIRED) avant le changement" || ko "Blocage avant changement ($blk)"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/e2enew.txt -X POST "$F/api/backend/campaigns" -H "Content-Type: application/json" -d '{"name":"x","type":"TRANSACTION_SETTLEMENT"}')" = "403" ] && ok "Création de campagne bloquée avant le changement" || ko "Écriture non bloquée"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/e2enew.txt "$F/api/backend/auth/me")" = "200" ] && ok "Profil (/auth/me) reste accessible" || ko "/auth/me bloqué"
+
+# Changement : mauvais ancien, nouveau identique, trop court, puis succès.
+cp(){ curl -s -o /dev/null -w '%{http_code}' -b /tmp/e2enew.txt -X POST "$F/api/backend/auth/change-password" -H "Content-Type: application/json" -d "$1"; }
+[ "$(cp '{"currentPassword":"FAUX-FAUX","newPassword":"NouveauMdp#2026"}')" = "400" ] && ok "Changement refusé si l'ancien mot de passe est faux (400)" || ko "Ancien mdp faux"
+[ "$(cp '{"currentPassword":"Password123!","newPassword":"Password123!"}')" = "400" ] && ok "Changement refusé si le nouveau est identique (400)" || ko "Nouveau identique"
+[ "$(cp '{"currentPassword":"Password123!","newPassword":"court"}')" = "400" ] && ok "Changement refusé si le nouveau fait moins de 8 caractères (400)" || ko "Nouveau trop court"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/e2enew.txt "$F/api/backend/campaigns")" = "403" ] && ok "Toujours bloqué après les tentatives refusées" || ko "Déblocage indu"
+[ "$(cp '{"currentPassword":"Password123!","newPassword":"NouveauMdp#2026"}')" = "200" ] && ok "Changement accepté avec le bon mot de passe temporaire" || ko "Changement refusé"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/e2enew.txt "$F/api/backend/campaigns")" = "200" ] && ok "Après le changement : accès débloqué (200), sans reconnexion" || ko "Pas débloqué"
+flag2=$(docker exec postgres-container psql -U reconciliation -d reconciliation -Atc "SELECT \"mustChangePassword\" FROM \"User\" WHERE email='analyste@e2e-org.test'")
+[ "$flag2" = "f" ] && ok "mustChangePassword repassé à false" || ko "Drapeau non levé ($flag2)"
+[ "$(curl -s -o /dev/null -w '%{http_code}' $F/api/auth/login -X POST -H "Content-Type: application/json" -d '{"email":"analyste@e2e-org.test","password":"Password123!"}')" = "401" ] && ok "L'ancien mot de passe temporaire ne fonctionne plus (401)" || ko "Ancien mdp encore valide"
+[ "$(curl -s -o /dev/null -w '%{http_code}' $F/api/auth/login -X POST -H "Content-Type: application/json" -d '{"email":"analyste@e2e-org.test","password":"NouveauMdp#2026"}')" = "200" ] && ok "Connexion avec le nouveau mot de passe (200)" || ko "Login nouveau mdp"
+
+# Renvoi d'accès : nouveau temporaire, changement de nouveau obligatoire ; pas sur soi-même.
+SELF=$(curl -s -b /tmp/e2eorg.txt "$F/api/backend/auth/me" | jq_get userId)
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/e2eorg.txt -X POST "$F/api/backend/admin/users/$SELF/reset-access")" = "400" ] && ok "Un admin ne réinitialise pas son propre accès (400)" || ko "Reset sur soi-même"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/e2enew.txt -X POST "$F/api/backend/admin/users/$NUID/reset-access")" = "403" ] && ok "Un analyste ne peut pas renvoyer un accès (403)" || ko "RBAC reset-access"
+RS=$(curl -s -b /tmp/e2eorg.txt -X POST "$F/api/backend/admin/users/$NUID/reset-access")
+[ "$(echo "$RS" | jq_get id)" = "$NUID" ] && ok "Renvoi d'accès par l'admin" || ko "Reset-access ($RS)"
+[ "$(docker exec postgres-container psql -U reconciliation -d reconciliation -Atc "SELECT \"mustChangePassword\" FROM \"User\" WHERE email='analyste@e2e-org.test'")" = "t" ] && ok "Après renvoi : changement de nouveau obligatoire" || ko "Drapeau après reset"
+[ "$(curl -s -o /dev/null -w '%{http_code}' $F/api/auth/login -X POST -H "Content-Type: application/json" -d '{"email":"analyste@e2e-org.test","password":"NouveauMdp#2026"}')" = "401" ] && ok "Après renvoi : l'ancien mot de passe est invalidé (401)" || ko "Ancien mdp encore valide après reset"
+
+# Un compte désactivé perd l'accès tout de suite, sans attendre l'expiration du jeton.
+docker exec postgres-container psql -U reconciliation -d reconciliation -c "UPDATE \"User\" SET \"passwordHash\" = (SELECT \"passwordHash\" FROM \"User\" WHERE email='admin@e2e-org.test'), \"mustChangePassword\"=false WHERE email='analyste@e2e-org.test'" >/dev/null 2>&1
+curl -s -o /dev/null -c /tmp/e2enew.txt -X POST $F/api/auth/login -H "Content-Type: application/json" -d '{"email":"analyste@e2e-org.test","password":"Password123!"}'
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/e2enew.txt "$F/api/backend/campaigns")" = "200" ] && ok "Compte actif : accès normal" || ko "Accès compte actif"
+curl -s -o /dev/null -b /tmp/e2eorg.txt -X POST "$F/api/backend/admin/users/$NUID/deactivate"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/e2enew.txt "$F/api/backend/campaigns")" = "401" ] && ok "Compte désactivé : jeton refusé immédiatement (401)" || ko "Jeton encore valide après désactivation"
+rm -f /tmp/e2enew.txt
+
 echo "════════ NETTOYAGE ════════"
-docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name IN ('E2E demo', 'E2E garde-fou alertes', 'E2E arbitrage'); DELETE FROM \"RuleConfig\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"AuditLog\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"User\" WHERE email='admin@e2e-org.test'; DELETE FROM \"Organization\" WHERE name='E2E Structure';" >/dev/null 2>&1
+docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name IN ('E2E demo', 'E2E garde-fou alertes', 'E2E arbitrage'); DELETE FROM \"RuleConfig\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"AuditLog\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"User\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"Organization\" WHERE name='E2E Structure';" >/dev/null 2>&1
 echo "  (campagne E2E + structure E2E purgées)"
 
 echo ""
