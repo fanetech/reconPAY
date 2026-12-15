@@ -20,6 +20,7 @@ import { AlertSparkline } from '@/components/AlertSparkline';
 import { SeverityBadge, AlertStatusBadge } from '@/components/status-badges';
 import { formatDate } from '@/lib/format';
 import type { Role } from '@/lib/auth';
+import { toast } from '@/lib/toast';
 import { ConfirmDialog, type ConfirmRequest } from '@/components/ui/confirm-dialog';
 
 interface Alert {
@@ -54,7 +55,6 @@ export function AlertsPanel({
 }) {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
   const [detail, setDetail] = useState<AlertDetail | null>(null);
   // Sélection pour la qualification en lot. Seules les alertes encore
   // ouvertes sont sélectionnables : re-qualifier une décision déjà prise
@@ -90,7 +90,6 @@ export function AlertsPanel({
   async function qualifyBatch(status: string) {
     if (selected.size === 0) return;
     setBatchBusy(true);
-    setMsg(null);
     try {
       const res = await fetch('/api/backend/alerts/qualify-batch', {
         method: 'POST',
@@ -99,12 +98,12 @@ export function AlertsPanel({
       });
       const d = await res.json();
       if (res.ok) {
-        setMsg(
+        (d.updated > 0 ? toast.success : toast.info)(
           `${d.updated} alerte(s) qualifiée(s)` +
             (d.skipped > 0 ? `, ${d.skipped} ignorée(s) (déjà traitée(s))` : '.'),
         );
       } else {
-        setMsg(Array.isArray(d.message) ? d.message.join(' ') : d.message);
+        toast.error(Array.isArray(d.message) ? d.message.join(' ') : d.message);
       }
       await load();
     } finally {
@@ -125,13 +124,18 @@ export function AlertsPanel({
 
   async function evaluate() {
     setBusy(true);
-    setMsg(null);
     try {
       const res = await fetch(`/api/backend/campaigns/${campaignId}/alerts/run`, {
         method: 'POST',
       });
       const d = await res.json();
-      if (res.ok) setMsg(`${d.created} alerte(s) déclenchée(s).`);
+      if (res.ok) {
+        (d.created > 0 ? toast.success : toast.info)(
+          `${d.created} alerte(s) déclenchée(s).`,
+        );
+      } else {
+        toast.error(Array.isArray(d.message) ? d.message.join(' ') : d.message);
+      }
       await load();
     } finally {
       setBusy(false);
@@ -142,7 +146,6 @@ export function AlertsPanel({
   async function escalateBatch() {
     if (selected.size === 0 || !escalateNote || escalateNote.trim().length < 5) return;
     setBatchBusy(true);
-    setMsg(null);
     try {
       const res = await fetch('/api/backend/alerts/escalate-batch', {
         method: 'POST',
@@ -151,14 +154,14 @@ export function AlertsPanel({
       });
       const d = await res.json();
       if (res.ok) {
-        setMsg(
+        (d.escalated > 0 ? toast.success : toast.info)(
           `${d.escalated} alerte(s) escaladée(s)` +
             (d.skipped > 0
               ? `, ${d.skipped} ignorée(s) (à qualifier d'abord).`
               : '.'),
         );
       } else {
-        setMsg(Array.isArray(d.message) ? d.message.join(' ') : d.message);
+        toast.error(Array.isArray(d.message) ? d.message.join(' ') : d.message);
       }
       await load();
     } finally {
@@ -190,7 +193,6 @@ export function AlertsPanel({
         </p>
         {canAct && (
           <div className="flex items-center gap-2">
-            {msg && <span className="text-sm text-muted-foreground">{msg}</span>}
             <Button onClick={evaluate} disabled={busy}>
               {busy ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

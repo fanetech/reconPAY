@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/lib/toast';
 import { useState } from 'react';
 import {
   ShieldAlert,
@@ -20,6 +21,14 @@ import type { Role } from '@/lib/auth';
  * ESCALATED → Résoudre (superviseur uniquement, sauf celui qui a escaladé)
  * RESOLVED, FALSE_POSITIVE → terminal (aucune action)
  */
+const STATUS_DONE: Record<string, string> = {
+  CONFIRMED: 'Alerte confirmée.',
+  FALSE_POSITIVE: 'Alerte classée en faux positif.',
+  WATCHING: 'Alerte mise sous surveillance.',
+  ESCALATED: 'Alerte escaladée à un superviseur.',
+  RESOLVED: 'Alerte résolue.',
+};
+
 export function AlertActions({
   id,
   status,
@@ -58,7 +67,15 @@ export function AlertActions({
         onChanged?.(newStatus);
         setShowNote(null);
         setNote('');
+        toast.success(STATUS_DONE[newStatus] ?? 'Alerte mise à jour.');
+      } else {
+        const d = await res.json().catch(() => ({}));
+        toast.error(
+          Array.isArray(d.message) ? d.message.join(' ') : d.message ?? 'Action refusée.',
+        );
       }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Erreur');
     } finally {
       setBusy(null);
     }

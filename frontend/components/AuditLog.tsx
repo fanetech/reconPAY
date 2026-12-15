@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/lib/toast';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -191,7 +192,6 @@ export function AuditLog() {
   const [data, setData] = useState<AuditPage | null>(null);
   const [options, setOptions] = useState<FilterOptions>({ users: [], actions: [] });
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<AuditItem | null>(null);
   const requestId = useRef(0);
 
@@ -205,7 +205,6 @@ export function AuditLog() {
   const load = useCallback(async () => {
     const id = ++requestId.current;
     setLoading(true);
-    setError(null);
     const params = new URLSearchParams({
       page: String(page),
       pageSize: String(PAGE_SIZE),
@@ -223,7 +222,9 @@ export function AuditLog() {
       if (id === requestId.current) setData(json);
     } catch (e) {
       if (id === requestId.current) {
-        setError(e instanceof Error ? e.message : 'Chargement impossible');
+        toast.error(
+          `Chargement impossible : ${e instanceof Error ? e.message : 'erreur inconnue'}`,
+        );
       }
     } finally {
       if (id === requestId.current) setLoading(false);
@@ -342,10 +343,6 @@ export function AuditLog() {
             Effacer les filtres
           </Button>
         </div>
-      )}
-
-      {error && (
-        <p className="text-sm text-destructive">Chargement impossible : {error}</p>
       )}
 
       <div className="rounded-lg border">

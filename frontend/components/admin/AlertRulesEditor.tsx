@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/lib/toast';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Save, Plus, Trash2, SlidersHorizontal, Braces } from 'lucide-react';
@@ -106,7 +107,6 @@ export function AlertRulesEditor({
   };
   const [notif, setNotif] = useState<NotificationConfig>(initialNotif);
   const [notifBusy, setNotifBusy] = useState(false);
-  const [notifMsg, setNotifMsg] = useState<string | null>(null);
 
   function patchRule(index: number, patch: Partial<AlertRule>) {
     setRules((r) => r.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)));
@@ -143,10 +143,10 @@ export function AlertRulesEditor({
         body: JSON.stringify({ value: rules }),
       });
       if (!res.ok) throw new Error();
-      setMsg({ ok: true, text: 'Règles enregistrées.' });
+      toast.success('Règles enregistrées.');
       router.refresh();
     } catch {
-      setMsg({ ok: false, text: "Échec de l'enregistrement." });
+      toast.error("Échec de l'enregistrement.");
     } finally {
       setBusy(false);
     }
@@ -154,7 +154,6 @@ export function AlertRulesEditor({
 
   async function saveNotif() {
     setNotifBusy(true);
-    setNotifMsg(null);
     try {
       const res = await fetch('/api/backend/admin/rules/alerting.notifications', {
         method: 'PATCH',
@@ -162,10 +161,10 @@ export function AlertRulesEditor({
         body: JSON.stringify({ value: notif }),
       });
       if (!res.ok) throw new Error();
-      setNotifMsg('Enregistré.');
+      toast.success('Notifications enregistrées.');
       router.refresh();
     } catch {
-      setNotifMsg("Échec de l'enregistrement.");
+      toast.error("Échec de l'enregistrement.");
     } finally {
       setNotifBusy(false);
     }
@@ -441,7 +440,6 @@ export function AlertRulesEditor({
           <Button size="sm" variant="outline" onClick={saveNotif} disabled={notifBusy}>
             <Save className="h-3.5 w-3.5" /> Enregistrer
           </Button>
-          {notifMsg && <span className="text-sm text-muted-foreground">{notifMsg}</span>}
         </div>
       </div>
     </div>

@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/lib/toast';
 import { useCallback, useEffect, useState } from 'react';
 import { Sparkles, Link2, Loader2, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -66,15 +67,25 @@ export function ManualMatch({ campaignId }: { campaignId: string }) {
   async function match(leftId: string, rightId: string) {
     setBusy(true);
     try {
-      await fetch(`${base}/manual`, {
+      const res = await fetch(`${base}/manual`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ leftId, rightId }),
       });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        toast.error(
+          Array.isArray(d.message) ? d.message.join(' ') : d.message ?? "Échec de l'appariement.",
+        );
+        return;
+      }
+      toast.success('Appariement manuel enregistré.');
       setSelLeft('');
       setSelRight('');
       setSuggestions((s) => s.filter((x) => x.left_id !== leftId && x.right_id !== rightId));
       await loadUnmatched();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Erreur');
     } finally {
       setBusy(false);
     }

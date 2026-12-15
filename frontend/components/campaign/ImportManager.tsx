@@ -2,13 +2,13 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { toast } from '@/lib/toast';
 import {
   Plus,
   UploadCloud,
   FileCheck2,
   Loader2,
   CheckCircle2,
-  AlertCircle,
   Wand2,
   History,
   Trash2,
@@ -364,7 +364,6 @@ function EditSourceDialog({
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const cfg = (source.config ?? {}) as Record<string, unknown>;
   const [form, setForm] = useState({ label: source.label, kind: source.kind, side: source.side });
   const [sql, setSql] = useState({
@@ -404,13 +403,11 @@ function EditSourceDialog({
       dateFromParam: String(cfg.dateFromParam ?? ''),
       dateToParam: String(cfg.dateToParam ?? ''),
     });
-    setError(null);
   }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    setError(null);
     try {
       const body: Record<string, unknown> = { label: form.label };
       if (!locked) {
@@ -439,8 +436,9 @@ function EditSourceDialog({
       if (!res.ok) throw new Error(data?.message ?? 'Échec de la modification');
       setOpen(false);
       onUpdated();
+      toast.success('Source modifiée.');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erreur');
+      toast.error(e instanceof Error ? e.message : 'Erreur');
     } finally {
       setBusy(false);
     }
@@ -563,12 +561,6 @@ function EditSourceDialog({
             </div>
           )}
 
-          {error && (
-            <div className="flex items-center gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4" /> {error}
-            </div>
-          )}
-
           <Button type="submit" className="w-full" disabled={busy}>
             {busy && <Loader2 className="h-4 w-4 animate-spin" />} Enregistrer
           </Button>
@@ -599,13 +591,10 @@ function SourceCard({
   const [result, setResult] = useState<UploadResult | null>(null);
   const [preview, setPreview] = useState<Entry[]>([]);
   const [committed, setCommitted] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   // Distinct d'une erreur : « rien à faire ce cycle-ci » en mode rattrapage,
   // quand le curseur a déjà rejoint le présent.
-  const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [mapping, setMapping] = useState<ColumnMapping>({});
   const [remapBusy, setRemapBusy] = useState(false);
-  const [remapMsg, setRemapMsg] = useState<string | null>(null);
   const [history, setHistory] = useState<BatchHistoryItem[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
   // Lot rouvert depuis l'historique : il faut ré-appliquer le mapping (qui le
@@ -613,11 +602,9 @@ function SourceCard({
   const [needsRemap, setNeedsRemap] = useState(false);
   const [schedule, setSchedule] = useState<ScheduleConfig>(source.schedule ?? {});
   const [scheduleBusy, setScheduleBusy] = useState(false);
-  const [scheduleMsg, setScheduleMsg] = useState<string | null>(null);
 
   async function saveSchedule() {
     setScheduleBusy(true);
-    setScheduleMsg(null);
     try {
       const res = await fetch(
         `/api/backend/campaigns/${campaignId}/sources/${source.id}/schedule`,
@@ -628,10 +615,10 @@ function SourceCard({
         },
       );
       if (!res.ok) throw new Error();
-      setScheduleMsg('Planification enregistrée.');
+      toast.success('Planification enregistrée.');
       onChanged();
     } catch {
-      setScheduleMsg('Échec de l’enregistrement.');
+      toast.error('Échec de l’enregistrement.');
     } finally {
       setScheduleBusy(false);
     }
@@ -669,8 +656,6 @@ function SourceCard({
    * aperçu) et on ouvre le formulaire de mapping, comme pour un upload frais.
    */
   async function editBatch(item: BatchHistoryItem) {
-    setError(null);
-    setRemapMsg(null);
     setCommitted(false);
     setNeedsRemap(true);
     setResult({
@@ -698,17 +683,15 @@ function SourceCard({
     const dropped = e.dataTransfer.files?.[0];
     if (!dropped) return;
     if (!isAcceptedFile(dropped)) {
-      setError('Format non supporté. Fichiers acceptés : .csv, .xlsx, .xls');
+      toast.error('Format non supporté. Fichiers acceptés : .csv, .xlsx, .xls');
       return;
     }
-    setError(null);
     setFile(dropped);
   }
 
   async function upload() {
     if (!file) return;
     setBusy(true);
-    setError(null);
     setResult(null);
     setPreview([]);
     setCommitted(false);
@@ -726,8 +709,9 @@ function SourceCard({
       setMapping(data.mapping ?? {});
       await loadPreview(data.batchId);
       await loadHistory();
+      toast.success(`${data.staged ?? 0} ligne(s) en attente de validation.`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erreur');
+      toast.error(e instanceof Error ? e.message : 'Erreur');
     } finally {
       setBusy(false);
     }
@@ -735,8 +719,6 @@ function SourceCard({
 
   async function importConnector() {
     setBusy(true);
-    setError(null);
-    setInfoMsg(null);
     setResult(null);
     setPreview([]);
     setCommitted(false);
@@ -751,7 +733,7 @@ function SourceCard({
       // Mode rattrapage : le curseur a déjà rejoint le présent, rien à
       // importer ce cycle-ci — distinct d'un import qui aurait échoué.
       if (data.caughtUp) {
-        setInfoMsg(
+        toast.info(
           'Rattrapage à jour : le curseur a déjà rejoint la date actuelle, rien de nouveau à importer.',
         );
         setResult(null);
@@ -762,8 +744,9 @@ function SourceCard({
       setMapping(data.mapping ?? {});
       await loadPreview(data.batchId);
       await loadHistory();
+      toast.success(`${data.staged ?? 0} ligne(s) en attente de validation.`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erreur');
+      toast.error(e instanceof Error ? e.message : 'Erreur');
     } finally {
       setBusy(false);
     }
@@ -773,7 +756,6 @@ function SourceCard({
   async function applyMapping() {
     if (!result) return;
     setRemapBusy(true);
-    setRemapMsg(null);
     try {
       const res = await fetch(
         `/api/backend/campaigns/${campaignId}/batches/${result.batchId}/mapping`,
@@ -789,9 +771,9 @@ function SourceCard({
       await loadPreview(result.batchId);
       await loadHistory();
       setNeedsRemap(false);
-      setRemapMsg('Mapping appliqué. Vous pouvez maintenant valider.');
+      toast.success('Mapping appliqué. Vous pouvez maintenant valider.');
     } catch (e) {
-      setRemapMsg(e instanceof Error ? e.message : 'Erreur');
+      toast.error(e instanceof Error ? e.message : 'Erreur');
     } finally {
       setRemapBusy(false);
     }
@@ -818,7 +800,13 @@ function SourceCard({
         setCommitted(true);
         onChanged();
         await loadHistory();
+        toast.success('Chargement validé.');
+      } else {
+        const d = await res.json().catch(() => null);
+        toast.error(d?.message ?? 'Échec de la validation du chargement.');
       }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Erreur');
     } finally {
       setBusy(false);
     }
@@ -827,7 +815,6 @@ function SourceCard({
   /** Supprime la source et toutes ses données (ADMIN uniquement). */
   async function deleteSource() {
     setDeleting(true);
-    setError(null);
     try {
       const res = await fetch(
         `/api/backend/campaigns/${campaignId}/sources/${source.id}`,
@@ -839,8 +826,9 @@ function SourceCard({
       }
       onChanged();
       onDeleted?.();
+      toast.success('Source supprimée.');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erreur');
+      toast.error(e instanceof Error ? e.message : 'Erreur');
       setConfirmDelete(false);
     } finally {
       setDeleting(false);
@@ -962,9 +950,6 @@ function SourceCard({
                 Importer
               </Button>
             </div>
-            {infoMsg && (
-              <p className="text-sm text-muted-foreground">{infoMsg}</p>
-            )}
 
             <div className="space-y-2 rounded-md border p-3">
               <div className="flex items-center gap-1.5 text-sm font-medium">
@@ -1129,17 +1114,8 @@ function SourceCard({
                   )}
                   Enregistrer la planification
                 </Button>
-                {scheduleMsg && (
-                  <span className="text-xs text-muted-foreground">{scheduleMsg}</span>
-                )}
               </div>
             </div>
-          </div>
-        )}
-
-        {error && (
-          <div className="flex items-center gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4" /> {error}
           </div>
         )}
 
@@ -1217,9 +1193,6 @@ function SourceCard({
                     )}
                     Appliquer le mapping
                   </Button>
-                  {remapMsg && (
-                    <span className="text-xs text-muted-foreground">{remapMsg}</span>
-                  )}
                 </div>
               </div>
             )}
@@ -1257,11 +1230,7 @@ function SourceCard({
               </div>
             )}
 
-            {committed ? (
-              <div className="flex items-center gap-2 text-sm text-success">
-                <CheckCircle2 className="h-4 w-4" /> Chargement validé.
-              </div>
-            ) : (
+            {committed ? null : (
               <div className="space-y-1">
                 <Button
                   onClick={() =>

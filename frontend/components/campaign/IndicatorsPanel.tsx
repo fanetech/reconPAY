@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/lib/toast';
 import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -79,7 +80,14 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
         `/api/backend/campaigns/${campaignId}/indicators/refresh`,
         { method: 'POST' },
       );
-      if (res.ok) setData(await res.json());
+      if (res.ok) {
+        setData(await res.json());
+        toast.success('Indicateurs recalculés.');
+      } else {
+        toast.error('Échec du recalcul des indicateurs.');
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Erreur');
     } finally {
       setBusy(false);
     }

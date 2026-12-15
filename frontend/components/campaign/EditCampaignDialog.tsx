@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/lib/toast';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Pencil, Loader2 } from 'lucide-react';
@@ -36,7 +37,6 @@ export function EditCampaignDialog({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({
     name,
     category: category ?? '',
@@ -47,7 +47,6 @@ export function EditCampaignDialog({
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    setError(null);
     try {
       const res = await fetch(`/api/backend/campaigns/${campaignId}`, {
         method: 'PATCH',
@@ -63,8 +62,9 @@ export function EditCampaignDialog({
       if (!res.ok) throw new Error(data.message ?? 'Échec');
       setOpen(false);
       router.refresh();
+      toast.success('Campagne modifiée.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erreur');
+      toast.error(err instanceof Error ? err.message : 'Erreur');
     } finally {
       setBusy(false);
     }
@@ -127,7 +127,6 @@ export function EditCampaignDialog({
             </div>
           </div>
 
-          {error && <p className="text-sm text-destructive">{error}</p>}
 
           <Button type="submit" className="w-full" disabled={busy}>
             {busy && <Loader2 className="h-4 w-4 animate-spin" />}

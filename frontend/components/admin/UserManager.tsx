@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/lib/toast';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { UserPlus, Loader2 } from 'lucide-react';
@@ -48,7 +49,6 @@ export function UserManager({ initialUsers }: { initialUsers: User[] }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({
     email: '',
     fullName: '',
@@ -59,7 +59,6 @@ export function UserManager({ initialUsers }: { initialUsers: User[] }) {
   async function create(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    setError(null);
     try {
       const res = await fetch('/api/backend/admin/users', {
         method: 'POST',
@@ -73,34 +72,42 @@ export function UserManager({ initialUsers }: { initialUsers: User[] }) {
       setOpen(false);
       setForm({ email: '', fullName: '', password: '', role: 'ANALYST' });
       router.refresh();
+      toast.success('Utilisateur créé.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erreur');
+      toast.error(err instanceof Error ? err.message : 'Erreur');
     } finally {
       setBusy(false);
     }
   }
 
+  async function failure(res: Response, fallback: string) {
+    const d = await res.json().catch(() => ({}));
+    toast.error(Array.isArray(d.message) ? d.message.join(' ') : d.message ?? fallback);
+  }
+
   async function changeRole(id: string, role: string) {
-    await fetch(`/api/backend/admin/users/${id}`, {
+    const res = await fetch(`/api/backend/admin/users/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ role }),
     });
+    if (res.ok) toast.success('Rôle modifié.');
+    else await failure(res, 'Échec de la modification du rôle.');
     router.refresh();
   }
 
   async function toggleActive(u: User) {
-    if (u.isActive) {
-      await fetch(`/api/backend/admin/users/${u.id}/deactivate`, {
-        method: 'POST',
-      });
-    } else {
-      await fetch(`/api/backend/admin/users/${u.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isActive: true }),
-      });
-    }
+    const res = u.isActive
+      ? await fetch(`/api/backend/admin/users/${u.id}/deactivate`, {
+          method: 'POST',
+        })
+      : await fetch(`/api/backend/admin/users/${u.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ isActive: true }),
+        });
+    if (res.ok) toast.success(u.isActive ? 'Compte désactivé.' : 'Compte réactivé.');
+    else await failure(res, 'Échec de la mise à jour du compte.');
     router.refresh();
   }
 
@@ -164,7 +171,6 @@ export function UserManager({ initialUsers }: { initialUsers: User[] }) {
                   </SelectContent>
                 </Select>
               </div>
-              {error && <p className="text-sm text-destructive">{error}</p>}
               <Button type="submit" className="w-full" disabled={busy}>
                 {busy && <Loader2 className="h-4 w-4 animate-spin" />}
                 Créer

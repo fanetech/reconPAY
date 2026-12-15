@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/lib/toast';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Save, RotateCcw, Loader2, SlidersHorizontal, Braces } from 'lucide-react';
@@ -69,10 +70,10 @@ export function RulesEditor({
         body: JSON.stringify({ rules: data }),
       });
       if (!res.ok) throw new Error();
-      setMsg({ ok: true, text: 'Règles enregistrées.' });
+      toast.success('Règles enregistrées.');
       router.refresh();
     } catch {
-      setMsg({ ok: false, text: "Échec de l'enregistrement." });
+      toast.error("Échec de l'enregistrement.");
     } finally {
       setBusy(false);
     }

@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/lib/toast';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Save } from 'lucide-react';
@@ -34,11 +35,9 @@ function RuleRow({ rule }: { rule: Rule }) {
       : String(rule.value),
   );
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
 
   async function save() {
     setBusy(true);
-    setSaved(false);
     // Tente un parse numérique/JSON, sinon garde la chaîne.
     let parsed: unknown = value;
     if (/^-?\d+(\.\d+)?$/.test(value.trim())) parsed = Number(value);
@@ -49,15 +48,23 @@ function RuleRow({ rule }: { rule: Rule }) {
         /* garde la chaîne */
       }
     }
-    await fetch(`/api/backend/admin/rules/${encodeURIComponent(rule.key)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ value: parsed }),
-    });
-    setBusy(false);
-    setSaved(true);
-    router.refresh();
-    setTimeout(() => setSaved(false), 2000);
+    try {
+      const res = await fetch(
+        `/api/backend/admin/rules/${encodeURIComponent(rule.key)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ value: parsed }),
+        },
+      );
+      if (!res.ok) throw new Error();
+      toast.success(`Règle « ${rule.key} » enregistrée.`);
+      router.refresh();
+    } catch {
+      toast.error(`Échec de l'enregistrement de « ${rule.key} ».`);
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -74,7 +81,7 @@ function RuleRow({ rule }: { rule: Rule }) {
       <TableCell className="text-right">
         <Button size="sm" variant="outline" onClick={save} disabled={busy}>
           <Save className="h-3.5 w-3.5" />
-          {saved ? 'Enregistré' : 'Enregistrer'}
+          Enregistrer
         </Button>
       </TableCell>
     </TableRow>

@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/lib/toast';
 import { useCallback, useEffect, useState } from 'react';
 import { Landmark, Loader2, History, PlusCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -213,7 +214,6 @@ function PartnerCard({
   const [formOpen, setFormOpen] = useState(false);
   const [categories, setCategories] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({
     amount: '',
     receivedAt: new Date().toISOString().slice(0, 10),
@@ -252,7 +252,6 @@ function PartnerCard({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    setError(null);
     try {
       const res = await fetch(
         `/api/backend/campaigns/${campaignId}/sources/${balance.sourceId}/settlements`,
@@ -280,8 +279,9 @@ function PartnerCard({
       setFormOpen(false);
       onChanged();
       if (historyOpen) await loadHistory();
+      toast.success('Versement enregistré.');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erreur');
+      toast.error(e instanceof Error ? e.message : 'Erreur');
     } finally {
       setBusy(false);
     }
@@ -367,7 +367,6 @@ function PartnerCard({
                     />
                   </div>
                 </div>
-                {error && <p className="text-sm text-destructive">{error}</p>}
                 <div className="flex items-center gap-2">
                   <Button type="submit" size="sm" disabled={busy || !form.category}>
                     {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Enregistrer

@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/lib/toast';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Play, Loader2 } from 'lucide-react';
@@ -66,14 +67,24 @@ export function RunControlBar({
         category === ALL
           ? { mode: 'GLOBAL' }
           : { mode: 'BATCH', scope: { category } };
-      await fetch(`${base}/run`, {
+      const res = await fetch(`${base}/run`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        toast.error(
+          Array.isArray(d.message) ? d.message.join(' ') : d.message ?? 'Échec du rapprochement.',
+        );
+        return;
+      }
       await load();
       onRunComplete?.();
       router.refresh();
+      toast.success('Rapprochement terminé.');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Erreur');
     } finally {
       setBusy(false);
     }

@@ -1,5 +1,6 @@
 'use client';
 
+import { toast } from '@/lib/toast';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Plus, Loader2 } from 'lucide-react';
@@ -32,7 +33,6 @@ export function CreateCampaignDialog() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({
     name: '',
     type: 'TRANSACTION_SETTLEMENT' as CampaignType,
@@ -42,7 +42,6 @@ export function CreateCampaignDialog() {
   async function create(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    setError(null);
     try {
       const res = await fetch('/api/backend/campaigns', {
         method: 'POST',
@@ -58,8 +57,9 @@ export function CreateCampaignDialog() {
       setOpen(false);
       router.push(`/campaigns/${data.id}`);
       router.refresh();
+      toast.success('Campagne créée.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erreur');
+      toast.error(err instanceof Error ? err.message : 'Erreur');
     } finally {
       setBusy(false);
     }
@@ -121,7 +121,6 @@ export function CreateCampaignDialog() {
             />
           </div>
 
-          {error && <p className="text-sm text-destructive">{error}</p>}
 
           <Button type="submit" className="w-full" disabled={busy}>
             {busy && <Loader2 className="h-4 w-4 animate-spin" />}
