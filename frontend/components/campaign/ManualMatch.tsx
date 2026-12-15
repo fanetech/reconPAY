@@ -2,9 +2,10 @@
 
 import { toast } from '@/lib/toast';
 import { useCallback, useEffect, useState } from 'react';
-import { Sparkles, Link2, Loader2, Check } from 'lucide-react';
+import { Sparkles, Link2, Loader2, Check, History } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Select,
@@ -13,13 +14,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { formatFcfa } from '@/lib/format';
+import { formatDate, formatFcfa } from '@/lib/format';
 
 interface Entry {
   id: string;
   externalRef: string;
   amount: string;
   counterparty: string | null;
+}
+interface HistoryEntry {
+  id: string;
+  createdAt: string;
+  matchedBy: string | null;
+  left: { externalRef: string; amount: string; valueDate: string } | null;
+  right: { externalRef: string; amount: string; valueDate: string } | null;
 }
 interface Suggestion {
   left_id: string;
@@ -38,6 +46,7 @@ export function ManualMatch({ campaignId }: { campaignId: string }) {
   const [selRight, setSelRight] = useState('');
   const [busy, setBusy] = useState(false);
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
 
   const base = `/api/backend/campaigns/${campaignId}/match`;
 
@@ -50,9 +59,15 @@ export function ManualMatch({ campaignId }: { campaignId: string }) {
     }
   }, [base]);
 
+  const loadHistory = useCallback(async () => {
+    const res = await fetch(`${base}/manual-history`, { cache: 'no-store' });
+    if (res.ok) setHistory(await res.json());
+  }, [base]);
+
   useEffect(() => {
     void loadUnmatched();
-  }, [loadUnmatched]);
+    void loadHistory();
+  }, [loadUnmatched, loadHistory]);
 
   async function loadSuggestions() {
     setLoadingSuggestions(true);
@@ -83,7 +98,7 @@ export function ManualMatch({ campaignId }: { campaignId: string }) {
       setSelLeft('');
       setSelRight('');
       setSuggestions((s) => s.filter((x) => x.left_id !== leftId && x.right_id !== rightId));
-      await loadUnmatched();
+      await Promise.all([loadUnmatched(), loadHistory()]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Erreur');
     } finally {
@@ -181,6 +196,48 @@ export function ManualMatch({ campaignId }: { campaignId: string }) {
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
             Apparier
           </Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <History className="h-4 w-4" /> Appariements effectués
+            <Badge variant="secondary">{history.length}</Badge>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {history.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Aucun appariement manuel pour le moment.</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Gauche</TableHead>
+                  <TableHead>Droite</TableHead>
+                  <TableHead className="text-right">Montant</TableHead>
+                  <TableHead>Par</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {history.map((h) => (
+                  <TableRow key={h.id}>
+                    <TableCell className="whitespace-nowrap text-xs">{formatDate(h.createdAt)}</TableCell>
+                    <TableCell className="font-mono text-xs">{h.left?.externalRef ?? '—'}</TableCell>
+                    <TableCell className="font-mono text-xs">{h.right?.externalRef ?? '—'}</TableCell>
+                    <TableCell className="text-right text-xs">
+                      {formatFcfa(h.left?.amount)}
+                      {h.left && h.right && h.left.amount !== h.right.amount && (
+                        <span className="block text-muted-foreground">/ {formatFcfa(h.right.amount)}</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-xs">{h.matchedBy ?? '—'}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </CardContent>
       </Card>
     </div>

@@ -408,6 +408,36 @@ export class MatchService {
     return { matched: true };
   }
 
+  /** Appariements manuels de la campagne, du plus récent au plus ancien, avec leur auteur. */
+  async manualMatches(campaignId: string) {
+    const results = await this.prisma.matchResult.findMany({
+      where: { campaignId, method: 'MANUAL' },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      select: {
+        id: true,
+        createdAt: true,
+        run: { select: { triggeredBy: true } },
+        leftEntry: { select: { externalRef: true, amount: true, valueDate: true } },
+        rightEntry: { select: { externalRef: true, amount: true, valueDate: true } },
+      },
+    });
+
+    const userIds = [...new Set(results.map((r) => r.run?.triggeredBy).filter((id): id is string => !!id))];
+    const users = userIds.length
+      ? await this.prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, fullName: true } })
+      : [];
+    const names = new Map(users.map((u) => [u.id, u.fullName]));
+
+    return results.map((r) => ({
+      id: r.id,
+      createdAt: r.createdAt,
+      matchedBy: r.run?.triggeredBy ? names.get(r.run.triggeredBy) ?? null : null,
+      left: r.leftEntry,
+      right: r.rightEntry,
+    }));
+  }
+
   /** Défait un appariement manuel (remet en UNMATCHED). */
   async unmatch(campaignId: string, leftId: string, rightId: string) {
     await this.prisma.$transaction([

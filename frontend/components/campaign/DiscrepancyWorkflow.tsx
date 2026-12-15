@@ -161,12 +161,15 @@ export function DiscrepancyWorkflow({
   role,
   userId,
   initialCategory,
+  refreshKey = 0,
 }: {
   campaignId: string;
   role: Role;
   userId: string;
   /** Pré-filtre au montage — raccourci depuis l'alerte d'un canal. */
   initialCategory?: string;
+  /** Incrémenté après un rapprochement : le run recalcule tout le registre. */
+  refreshKey?: number;
 }) {
   const [items, setItems] = useState<Discrepancy[]>([]);
   const [status, setStatus] = useState(ALL);
@@ -275,7 +278,7 @@ export function DiscrepancyWorkflow({
     void loadCounts();
     void loadTypeCounts();
     void loadSummary();
-  }, [load, loadCounts, loadTypeCounts, loadSummary]);
+  }, [load, loadCounts, loadTypeCounts, loadSummary, refreshKey]);
 
   // Changer de type revient à la première page, comme pour le statut.
   useEffect(() => {

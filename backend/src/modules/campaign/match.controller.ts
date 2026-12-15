@@ -103,6 +103,11 @@ export class MatchController {
     return this.service.unmatched(campaignId);
   }
 
+  @Get('manual-history')
+  manualHistory(@Param('campaignId') campaignId: string) {
+    return this.service.manualMatches(campaignId);
+  }
+
   // Suggestions d'appariement par similarité (références + montants).
   @Get('suggestions')
   suggestions(@Param('campaignId') campaignId: string) {
