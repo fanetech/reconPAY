@@ -3,7 +3,8 @@
 import { toast } from '@/lib/toast';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { UserPlus, Loader2 } from 'lucide-react';
+import { UserPlus, Loader2, Mail } from 'lucide-react';
+import { ConfirmDialog, type ConfirmRequest } from '@/components/ui/confirm-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -37,6 +38,7 @@ interface User {
   fullName: string;
   role: string;
   isActive: boolean;
+  mustChangePassword?: boolean;
 }
 
 const ROLE_LABEL: Record<string, string> = {
@@ -49,10 +51,10 @@ export function UserManager({ initialUsers }: { initialUsers: User[] }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
   const [form, setForm] = useState({
     email: '',
     fullName: '',
-    password: '',
     role: 'ANALYST',
   });
 
@@ -69,10 +71,20 @@ export function UserManager({ initialUsers }: { initialUsers: User[] }) {
         const d = await res.json().catch(() => ({}));
         throw new Error(d.message ?? 'Échec de la création');
       }
+      const created = (await res.json().catch(() => ({}))) as {
+        emailSent?: boolean;
+        emailError?: string;
+      };
       setOpen(false);
-      setForm({ email: '', fullName: '', password: '', role: 'ANALYST' });
+      setForm({ email: '', fullName: '', role: 'ANALYST' });
       router.refresh();
-      toast.success('Utilisateur créé.');
+      if (created.emailSent) {
+        toast.success(`Utilisateur créé. Un mot de passe temporaire a été envoyé à ${form.email}.`);
+      } else {
+        toast.error(
+          `Utilisateur créé, mais l'email n'a pas pu être envoyé${created.emailError ? ` (${created.emailError})` : ''}. Utilisez « Renvoyer l'accès ».`,
+        );
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Erreur');
     } finally {
@@ -93,6 +105,20 @@ export function UserManager({ initialUsers }: { initialUsers: User[] }) {
     });
     if (res.ok) toast.success('Rôle modifié.');
     else await failure(res, 'Échec de la modification du rôle.');
+    router.refresh();
+  }
+
+  async function resetAccess(u: User) {
+    const res = await fetch(`/api/backend/admin/users/${u.id}/reset-access`, {
+      method: 'POST',
+    });
+    if (!res.ok) {
+      await failure(res, "Échec de l'envoi de l'accès.");
+      return;
+    }
+    const d = (await res.json().catch(() => ({}))) as { emailSent?: boolean; emailError?: string };
+    if (d.emailSent) toast.success(`Nouvel accès envoyé à ${u.email}.`);
+    else toast.error(`Accès réinitialisé, mais l'email n'a pas pu être envoyé${d.emailError ? ` (${d.emailError})` : ''}.`);
     router.refresh();
   }
 
@@ -146,16 +172,6 @@ export function UserManager({ initialUsers }: { initialUsers: User[] }) {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="password">Mot de passe (min. 8)</Label>
-                <Input
-                  id="password"
-                  type="password"
-                  value={form.password}
-                  onChange={(e) => setForm({ ...form, password: e.target.value })}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
                 <Label>Rôle</Label>
                 <Select
                   value={form.role}
@@ -171,6 +187,10 @@ export function UserManager({ initialUsers }: { initialUsers: User[] }) {
                   </SelectContent>
                 </Select>
               </div>
+              <p className="text-xs text-muted-foreground">
+                Un mot de passe temporaire est généré et envoyé par email à
+                l&apos;utilisateur. Il devra le remplacer dès sa première connexion.
+              </p>
               <Button type="submit" className="w-full" disabled={busy}>
                 {busy && <Loader2 className="h-4 w-4 animate-spin" />}
                 Créer
@@ -209,26 +229,50 @@ export function UserManager({ initialUsers }: { initialUsers: User[] }) {
                   </Select>
                 </TableCell>
                 <TableCell>
-                  {u.isActive ? (
-                    <Badge variant="success">Actif</Badge>
-                  ) : (
-                    <Badge variant="muted">Désactivé</Badge>
-                  )}
+                  <div className="flex flex-wrap gap-1.5">
+                    {u.isActive ? (
+                      <Badge variant="success">Actif</Badge>
+                    ) : (
+                      <Badge variant="muted">Désactivé</Badge>
+                    )}
+                    {u.mustChangePassword && (
+                      <Badge variant="warning">Mot de passe à changer</Badge>
+                    )}
+                  </div>
                 </TableCell>
                 <TableCell className="text-right">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => toggleActive(u)}
-                  >
-                    {u.isActive ? 'Désactiver' : 'Réactiver'}
-                  </Button>
+                  <div className="flex justify-end gap-2">
+                    {u.isActive && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          setConfirmRequest({
+                            title: 'Renvoyer l’accès ?',
+                            description: `Un nouveau mot de passe temporaire sera envoyé à ${u.email}. L’ancien mot de passe cessera de fonctionner et ${u.fullName} devra en choisir un nouveau à sa prochaine connexion.`,
+                            confirmLabel: 'Renvoyer',
+                            onConfirm: () => void resetAccess(u),
+                          })
+                        }
+                      >
+                        <Mail className="h-3.5 w-3.5" /> Renvoyer l&apos;accès
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => toggleActive(u)}
+                    >
+                      {u.isActive ? 'Désactiver' : 'Réactiver'}
+                    </Button>
+                  </div>
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </div>
+      <ConfirmDialog request={confirmRequest} onClose={() => setConfirmRequest(null)} />
     </div>
   );
 }

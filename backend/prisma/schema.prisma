@@ -155,6 +155,8 @@ model User {
   fullName       String
   role           Role     @default(ANALYST)
   isActive       Boolean  @default(true)
+  // Mot de passe temporaire reçu par email : à changer avant toute action.
+  mustChangePassword Boolean @default(false)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 

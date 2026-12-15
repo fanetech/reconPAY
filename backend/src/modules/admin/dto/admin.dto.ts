@@ -17,10 +17,6 @@ export class CreateUserDto {
   @MinLength(2)
   fullName!: string;
 
-  @IsString()
-  @MinLength(8, { message: 'le mot de passe doit faire au moins 8 caractères' })
-  password!: string;
-
   @IsEnum(Role)
   role!: Role;
 }

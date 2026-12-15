@@ -48,6 +48,12 @@ export class AdminController {
     return this.service.updateUser(id, dto, user.organizationId);
   }
 
+  @Audit('ADMIN_RESET_USER_ACCESS', 'User')
+  @Post('users/:id/reset-access')
+  resetAccess(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.resetAccess(id, user.organizationId, user.userId);
+  }
+
   @Audit('ADMIN_DEACTIVATE_USER', 'User')
   @Post('users/:id/deactivate')
   deactivate(@Param('id') id: string, @CurrentUser() user: AuthUser) {

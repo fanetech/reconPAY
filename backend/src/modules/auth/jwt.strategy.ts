@@ -1,10 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { Request } from 'express';
 import { Role } from '@prisma/client';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
+import { PrismaService } from '../../prisma/prisma.service';
 
 export interface JwtPayload {
   sub: string;
@@ -25,7 +26,10 @@ const cookieExtractor = (req: Request): string | null => {
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor(config: ConfigService) {
+  constructor(
+    config: ConfigService,
+    private readonly prisma: PrismaService,
+  ) {
     super({
       jwtFromRequest: ExtractJwt.fromExtractors([cookieExtractor]),
       ignoreExpiration: false,
@@ -33,8 +37,18 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  validate(payload: JwtPayload): AuthUser {
+  // Lit le compte en base à chaque requête : un compte désactivé ou un mot de
+  // passe temporaire à remplacer doivent prendre effet sans attendre l'expiration du jeton.
+  async validate(payload: JwtPayload): Promise<AuthUser> {
+    const account = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: { isActive: true, mustChangePassword: true },
+    });
+    if (!account || !account.isActive) {
+      throw new UnauthorizedException('Compte inactif ou introuvable.');
+    }
     return {
+      mustChangePassword: account.mustChangePassword,
       userId: payload.sub,
       email: payload.email,
       role: payload.role,

@@ -12,6 +12,6 @@ import { NotificationLogController } from './notification-log.controller';
 @Module({
   controllers: [NotificationLogController],
   providers: [MailService, AlertNotificationService, NotificationLogService],
-  exports: [AlertNotificationService],
+  exports: [AlertNotificationService, MailService],
 })
 export class NotificationsModule {}

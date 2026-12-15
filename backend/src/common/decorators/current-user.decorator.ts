@@ -8,6 +8,7 @@ export interface AuthUser {
   fullName: string;
   organizationId: string;
   organizationName: string;
+  mustChangePassword: boolean;
 }
 
 /** Injecte l'utilisateur authentifié (issu du JWT) dans un handler. */

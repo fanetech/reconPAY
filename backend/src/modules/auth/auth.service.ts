@@ -81,6 +81,7 @@ export class AuthService {
     email: string;
     fullName: string;
     role: Role;
+    mustChangePassword: boolean;
     organization: { id: string; name: string };
   }) {
     const payload: JwtPayload = {
@@ -101,7 +102,39 @@ export class AuthService {
         role: user.role,
         organizationId: user.organization.id,
         organizationName: user.organization.name,
+        mustChangePassword: user.mustChangePassword,
       },
     };
+  }
+
+  /**
+   * Changement du mot de passe par l'utilisateur lui-même. Vérifie l'ancien
+   * (le temporaire reçu par email, à la première connexion), refuse un
+   * nouveau identique, et lève l'obligation de changement.
+   */
+  async changePassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<void> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException('Compte inactif ou introuvable.');
+    }
+    if (!(await argon2.verify(user.passwordHash, currentPassword))) {
+      throw new BadRequestException('Mot de passe actuel incorrect.');
+    }
+    if (currentPassword === newPassword) {
+      throw new BadRequestException(
+        'Le nouveau mot de passe doit être différent de l’actuel.',
+      );
+    }
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        passwordHash: await argon2.hash(newPassword),
+        mustChangePassword: false,
+      },
+    });
   }
 }

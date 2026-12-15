@@ -9,6 +9,7 @@ export interface CurrentUser {
   fullName: string;
   organizationId: string;
   organizationName: string;
+  mustChangePassword: boolean;
 }
 
 const BACKEND_URL =

@@ -51,8 +51,10 @@ export class MailService implements OnModuleInit {
     if (!this.transporter) {
       return { sent: false, error: 'Aucun serveur SMTP configuré.' };
     }
+    // Reserved TLDs (RFC 2606) never route: skip them instead of bouncing at the relay.
+    to = to.filter((a) => !/\.(test|invalid|example|localhost)$/i.test(a.trim()));
     if (to.length === 0) {
-      return { sent: false, error: 'Aucun destinataire.' };
+      return { sent: false, error: 'Aucun destinataire joignable.' };
     }
     try {
       await this.transporter.sendMail({

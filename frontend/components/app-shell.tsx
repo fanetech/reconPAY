@@ -10,6 +10,8 @@ import { AppSidebar } from '@/components/app-sidebar';
 export async function AppShell({ children }: { children: React.ReactNode }) {
   const user = await getCurrentUser();
   if (!user) redirect('/login');
+  // Temporary password not replaced yet: no page is usable before that.
+  if (user.mustChangePassword) redirect('/change-password');
 
   const sidebarCollapsed = cookies().get('sidebar_collapsed')?.value === '1';
 

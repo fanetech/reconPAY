@@ -11,6 +11,9 @@ import { ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterOrganizationDto } from './dto/register.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
+import { AllowPendingPasswordChange } from '../../common/decorators/allow-pending-password-change.decorator';
+import { Audit } from '../../common/decorators/audit.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import {
   AuthUser,
@@ -69,6 +72,7 @@ export class AuthController {
     return { user };
   }
 
+  @AllowPendingPasswordChange()
   @Post('logout')
   @HttpCode(200)
   logout(@Res({ passthrough: true }) res: Response) {
@@ -77,8 +81,26 @@ export class AuthController {
   }
 
   /** Profil de l'utilisateur courant (sert au front pour l'affichage par rôle). */
+  @AllowPendingPasswordChange()
   @Get('me')
   me(@CurrentUser() user: AuthUser) {
     return user;
+  }
+
+  /** Changement du mot de passe (obligatoire à la première connexion). */
+  @AllowPendingPasswordChange()
+  @Audit('AUTH_CHANGE_PASSWORD', 'User')
+  @Post('change-password')
+  @HttpCode(200)
+  async changePassword(
+    @Body() dto: ChangePasswordDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    await this.authService.changePassword(
+      user.userId,
+      dto.currentPassword,
+      dto.newPassword,
+    );
+    return { ok: true };
   }
 }

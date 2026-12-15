@@ -34,6 +34,15 @@ export default function LoginPage() {
         body: JSON.stringify({ email, password }),
       });
       if (!res.ok) throw new Error('Identifiants invalides');
+      const data = (await res.json().catch(() => null)) as {
+        user?: { mustChangePassword?: boolean };
+      } | null;
+      if (data?.user?.mustChangePassword) {
+        toast.info('Première connexion : choisissez votre mot de passe.');
+        router.push('/change-password');
+        router.refresh();
+        return;
+      }
       router.push('/dashboard');
       router.refresh();
     } catch (err) {
