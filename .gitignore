@@ -53,3 +53,4 @@ backend/prisma/sample-data/
 
 # Playwright MCP scratch (screenshots, snapshots from manual UI verification)
 .playwright-mcp/
+~$*
