@@ -66,8 +66,13 @@ export class AlertingService {
     );
   }
 
-  /** Campagnes de la structure avec le nombre d'alertes ouvertes (badges). */
-  async campaignsWithAlerts(organizationId: string) {
+  /**
+   * Campagnes de la structure avec le nombre d'alertes en attente (badges).
+   * Le superviseur ne traite que ce qui lui est escaladé : pour lui, le badge
+   * compte les alertes escaladées plutôt que les ouvertes.
+   */
+  async campaignsWithAlerts(organizationId: string, role?: string) {
+    const pending: AlertStatus = role === 'SUPERVISOR' ? 'ESCALATED' : 'OPEN';
     const campaigns = await this.prisma.campaign.findMany({
       where: { organizationId },
       orderBy: { createdAt: 'desc' },
@@ -75,7 +80,7 @@ export class AlertingService {
     });
     const counts = await this.prisma.alert.groupBy({
       by: ['campaignId', 'severity'],
-      where: { status: 'OPEN', campaign: { organizationId } },
+      where: { status: pending, campaign: { organizationId } },
       _count: true,
     });
     return campaigns.map((c) => {

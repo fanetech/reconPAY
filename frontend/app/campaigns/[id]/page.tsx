@@ -40,9 +40,11 @@ export default async function CampaignDetailPage({
   } = await res.json();
 
   const user = await getCurrentUser();
-  // Nombre d'alertes ouvertes de la campagne (pour le badge de l'onglet).
+  // Alertes en attente (badge de l'onglet) : les ouvertes, ou pour le
+  // superviseur celles qui lui sont escaladées.
+  const pendingStatus = user?.role === 'SUPERVISOR' ? 'ESCALATED' : 'OPEN';
   const alertsRes = await fetch(
-    `${BACKEND_URL}/api/campaigns/${params.id}/alerts?status=OPEN`,
+    `${BACKEND_URL}/api/campaigns/${params.id}/alerts?status=${pendingStatus}`,
     { headers: { cookie: cookies().toString() }, cache: 'no-store' },
   );
   const openAlerts = alertsRes.ok ? ((await alertsRes.json()) as unknown[]).length : 0;

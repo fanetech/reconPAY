@@ -498,6 +498,11 @@ if [ -n "$esc_one" ]; then
 fi
 eadm=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/adm.txt -X POST "$F/api/backend/alerts/escalate-batch" -H "Content-Type: application/json" -d '{"ids":["11111111-1111-4111-8111-111111111111"],"note":"tentative admin"}')
 [ "$eadm" = "403" ] && ok "RBAC: l'ADMIN n'escalade pas en lot (403)" || ko "RBAC escalade lot admin ($eadm)"
+# Compteur de la page Alertes : le superviseur compte ce qui lui est escaladé, l'analyste ce qui est ouvert.
+cnt_of(){ curl -s -b "$1" "$F/api/backend/alerts/campaigns" | python3 -c "import sys,json;print(next(c['openAlerts'] for c in json.load(sys.stdin) if c['id']=='$CID'))"; }
+n_esc=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/alerts?status=ESCALATED" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)))')
+n_open=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/alerts?status=OPEN" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)))')
+[ "$(cnt_of /tmp/sup.txt)" = "$n_esc" ] && [ "$(cnt_of /tmp/an.txt)" = "$n_open" ] && ok "Compteur d'alertes: superviseur = escaladées ($n_esc), analyste = ouvertes ($n_open)" || ko "Compteur d'alertes par rôle (sup=$(cnt_of /tmp/sup.txt)/$n_esc, an=$(cnt_of /tmp/an.txt)/$n_open)"
 # Séparation des tâches sur les alertes : celui qui escalade ne clôture pas.
 AID2=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/alerts" | python3 -c 'import sys,json;a=[x for x in json.load(sys.stdin) if x["status"]=="OPEN"];print(a[0]["id"] if a else "")')
 if [ -n "$AID2" ]; then

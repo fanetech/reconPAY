@@ -27,7 +27,7 @@ export class AlertingController {
   /** Liste des campagnes avec le nombre d'alertes ouvertes (page Alertes). */
   @Get('campaigns')
   campaigns(@CurrentUser() user: AuthUser) {
-    return this.service.campaignsWithAlerts(user.organizationId);
+    return this.service.campaignsWithAlerts(user.organizationId, user.role);
   }
 
   /**

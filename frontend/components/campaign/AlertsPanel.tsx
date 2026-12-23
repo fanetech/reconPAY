@@ -53,7 +53,13 @@ export function AlertsPanel({
   /** Utilisateur courant : sert à masquer la clôture de sa propre escalade. */
   userId?: string;
 }) {
-  const [alerts, setAlerts] = useState<Alert[]>([]);
+  const [allAlerts, setAllAlerts] = useState<Alert[]>([]);
+  // Le superviseur arrive sur ce qui lui est escaladé ; le reste reste à un clic.
+  const [showAll, setShowAll] = useState(role !== 'SUPERVISOR');
+  const escalatedView = role === 'SUPERVISOR' && !showAll;
+  const alerts = escalatedView
+    ? allAlerts.filter((a) => a.status === 'ESCALATED')
+    : allAlerts;
   const [busy, setBusy] = useState(false);
   const [detail, setDetail] = useState<AlertDetail | null>(null);
   // Sélection pour la qualification en lot. Seules les alertes encore
@@ -69,7 +75,7 @@ export function AlertsPanel({
       cache: 'no-store',
     });
     if (res.ok) {
-      setAlerts(await res.json());
+      setAllAlerts(await res.json());
       setSelected(new Set());
       setEscalateNote(null);
     }
@@ -114,7 +120,7 @@ export function AlertsPanel({
   // Met à jour le statut localement (retour immédiat) puis resynchronise
   // depuis le serveur pour récupérer la note d'investigation éventuelle.
   function onQualified(id: string, status: string) {
-    setAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, status } : a)));
+    setAllAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, status } : a)));
     void load();
   }
 
@@ -189,10 +195,19 @@ export function AlertsPanel({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          Alertes générées par le moteur de règles et de seuils.
+          {escalatedView
+            ? 'Alertes escaladées par les analystes, en attente de votre arbitrage.'
+            : 'Alertes générées par le moteur de règles et de seuils.'}
         </p>
         {canAct && (
           <div className="flex items-center gap-2">
+            {role === 'SUPERVISOR' && (
+              <Button variant="outline" onClick={() => setShowAll((v) => !v)}>
+                {showAll
+                  ? 'Voir les escaladées'
+                  : `Tout afficher (${allAlerts.length})`}
+              </Button>
+            )}
             <Button onClick={evaluate} disabled={busy}>
               {busy ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -333,7 +348,9 @@ export function AlertsPanel({
       {alerts.length === 0 && (
         <Card>
           <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            Aucune alerte. Lancez une évaluation des seuils.
+            {escalatedView
+              ? 'Aucune alerte escaladée en attente.'
+              : 'Aucune alerte. Lancez une évaluation des seuils.'}
           </CardContent>
         </Card>
       )}

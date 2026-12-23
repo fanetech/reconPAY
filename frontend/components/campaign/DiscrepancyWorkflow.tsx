@@ -144,6 +144,9 @@ function AgeBadge({ updatedAt }: { updatedAt: string }) {
   );
 }
 
+/** Ce que le superviseur voit d'abord : ce qui attend son arbitrage ou sa validation. */
+const VALIDATION_QUEUE = ['TO_ADJUST', 'ESCALATED'];
+
 const STATUS_FILTERS: Array<{ value: string; label: string }> = [
   { value: ALL, label: 'Tous les écarts' },
   { value: 'OPEN', label: 'Ouverts' },
@@ -205,7 +208,8 @@ export function DiscrepancyWorkflow({
   refreshKey?: number;
 }) {
   const [items, setItems] = useState<Discrepancy[]>([]);
-  const [status, setStatus] = useState(ALL);
+  const [status, setStatus] = useState(role === 'SUPERVISOR' ? 'TO_ADJUST' : ALL);
+  const [showAll, setShowAll] = useState(role !== 'SUPERVISOR');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
@@ -525,7 +529,9 @@ export function DiscrepancyWorkflow({
         </div>
         <Tabs value={status} onValueChange={setStatus}>
           <TabsList className="flex-wrap">
-            {STATUS_FILTERS.map((f) => {
+            {STATUS_FILTERS.filter(
+              (f) => showAll || VALIDATION_QUEUE.includes(f.value),
+            ).map((f) => {
               // REFUNDED est un sous-ensemble de RESOLVED : l'exclure du total.
               const n = f.value === ALL
                 ? Object.entries(counts)
@@ -547,6 +553,21 @@ export function DiscrepancyWorkflow({
             })}
           </TabsList>
         </Tabs>
+        {role === 'SUPERVISOR' && (
+          <button
+            type="button"
+            className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            onClick={() => {
+              if (showAll && !VALIDATION_QUEUE.includes(status)) setStatus('TO_ADJUST');
+              setShowAll((v) => !v);
+              setPage(1);
+            }}
+          >
+            {showAll
+              ? 'Revenir à ma file de validation'
+              : 'Tout afficher (ouverts, en cours, résolus…)'}
+          </button>
+        )}
         {/* Filtre par canal, actif quand on arrive depuis le raccourci d'une
             alerte de canal (failureRateByCategory) — visible et effaçable
             comme n'importe quel autre filtre. */}
