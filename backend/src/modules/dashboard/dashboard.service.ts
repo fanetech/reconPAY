@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
+import { NO_PAYMENT_METHOD_LABEL } from '../indicators/indicators.service';
 
 export interface DashboardData {
   generatedAt: string;
@@ -12,7 +13,8 @@ export interface DashboardData {
     discrepancy: number;
     matchRate: number;
   };
-  volumeByCategory: Array<{ category: string; count: number; amount: string }>;
+  /** Transactions (côté gauche) par moyen de paiement : nombre et montant en FCFA. */
+  volumeByPaymentMethod: Array<{ paymentMethod: string; count: number; amount: string }>;
   openDiscrepancies: number;
   discrepancyByType: Array<{ type: string; count: number }>;
   activeAlerts: number;
@@ -36,7 +38,7 @@ export interface DashboardData {
   };
 }
 
-const CACHE_KEY = 'dashboard:summary:v4';
+const CACHE_KEY = 'dashboard:summary:v5';
 const SERIES_MAX_POINTS = 30;
 const CACHE_TTL = 30;
 
@@ -73,17 +75,20 @@ export class DashboardService {
         this.prisma.alert.count({ where: { status: 'OPEN', ...inOrg } }),
       ]);
 
+    // Transactions de la structure (côté gauche) : c'est là que figure le moyen
+    // de paiement ; les lignes de règlement des partenaires n'en portent pas.
     const volumeRows = await this.prisma.$queryRaw<
-      Array<{ category: string | null; count: bigint; amount: bigint }>
+      Array<{ paymentMethod: string; count: bigint; amount: bigint }>
     >(Prisma.sql`
-      SELECT COALESCE(e."category", 'Sans catégorie') AS category,
+      SELECT COALESCE(e."paymentMethod", ${NO_PAYMENT_METHOD_LABEL}) AS "paymentMethod",
              COUNT(*)::bigint AS count,
              COALESCE(SUM(e."amount"),0)::bigint AS amount
       FROM "LedgerEntry" e
       JOIN "Campaign" c ON c."id" = e."campaignId"
-      WHERE e."status" <> 'STAGED' AND c."organizationId" = ${organizationId}
+      WHERE e."status" <> 'STAGED' AND e."side" = 'LEFT'
+        AND c."organizationId" = ${organizationId}
       GROUP BY 1
-      ORDER BY count DESC
+      ORDER BY amount DESC
       LIMIT 8
     `);
 
@@ -167,8 +172,8 @@ export class DashboardService {
         discrepancy,
         matchRate: denom > 0 ? matched / denom : 0,
       },
-      volumeByCategory: volumeRows.map((r) => ({
-        category: r.category ?? 'Sans catégorie',
+      volumeByPaymentMethod: volumeRows.map((r) => ({
+        paymentMethod: r.paymentMethod,
         count: Number(r.count),
         amount: r.amount.toString(),
       })),

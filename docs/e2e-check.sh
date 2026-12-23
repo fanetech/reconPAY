@@ -601,7 +601,7 @@ an_audit=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/an.txt "$F/api/backend
 
 echo "════════ 8. DASHBOARD ════════"
 ds=$(curl -s -b /tmp/an.txt "$F/api/backend/dashboard/summary")
-echo "$ds" | python3 -c 'import sys,json;d=json.load(sys.stdin);assert d["totals"]["campaigns"]>=1 and "volumeByCategory" in d' 2>/dev/null && ok "Dashboard summary (campagnes, volume par catégorie)" || ko "Dashboard"
+echo "$ds" | python3 -c 'import sys,json;d=json.load(sys.stdin);assert d["totals"]["campaigns"]>=1 and "volumeByPaymentMethod" in d' 2>/dev/null && ok "Dashboard summary (campagnes, volume par moyen de paiement)" || ko "Dashboard"
 
 echo "════════ 9. VERSEMENTS PARTENAIRES (solde + alerte de retard) ════════"
 # Pré-nettoyage (rejouabilité du script)
@@ -633,7 +633,7 @@ d = json.load(sys.stdin); s = d["settlements"]
 due, rec, out = int(s["due"]), int(s["received"]), int(s["outstanding"])
 ok_ = (rec >= 9900 and due >= 29700 and out == due - rec and 0 < s["rate"] <= 1
        and s["series"] and s["series"][-1]["received"] == s["received"]
-       and "volumeByCategory" in d)
+       and "volumeByPaymentMethod" in d)
 print("ok" if ok_ else "ko")' 2>/dev/null)
 [ "$dst" = "ok" ] && ok "Tableau de bord: versements (dû, versé, reste, taux, courbe cumulée cohérents)" || ko "Dashboard versements ($dst)"
 

@@ -27,7 +27,7 @@ interface DashboardData {
     discrepancy: number;
     matchRate: number;
   };
-  volumeByCategory: Array<{ category: string; count: number; amount: string }>;
+  volumeByPaymentMethod: Array<{ paymentMethod: string; count: number; amount: string }>;
   openDiscrepancies: number;
   discrepancyByType: Array<{ type: string; count: number }>;
   activeAlerts: number;
@@ -135,20 +135,24 @@ export function DashboardCharts() {
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle className="text-base">Volume par catégorie</CardTitle>
+            <CardTitle className="text-base">Volume par moyen de paiement</CardTitle>
           </CardHeader>
           <CardContent>
-            {data.volumeByCategory.length === 0 ? (
+            {data.volumeByPaymentMethod.length === 0 ? (
               <p className="py-16 text-center text-sm text-muted-foreground">
                 Aucune donnée chargée. Créez une campagne et importez vos fichiers.
               </p>
             ) : (
               <ResponsiveContainer width="100%" height={260}>
-                <BarChart data={data.volumeByCategory}>
-                  <XAxis dataKey="category" stroke="hsl(var(--muted-foreground))" fontSize={11} tickLine={false} axisLine={false} />
-                  <YAxis stroke="hsl(var(--muted-foreground))" fontSize={11} tickLine={false} axisLine={false} />
+                <BarChart data={data.volumeByPaymentMethod}>
+                  <XAxis dataKey="paymentMethod" stroke="hsl(var(--muted-foreground))" fontSize={11} tickLine={false} axisLine={false} />
+                  <YAxis stroke="hsl(var(--muted-foreground))" fontSize={11} tickLine={false} axisLine={false} allowDecimals={false} />
                   <Tooltip
                     cursor={{ fill: 'hsl(var(--muted))' }}
+                    formatter={(v: number, _n: string, item: { payload?: { amount?: string } }) => [
+                      `${v} transaction(s) · ${formatFcfa(item.payload?.amount)}`,
+                      'Volume',
+                    ]}
                     contentStyle={{ background: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: '0.5rem', fontSize: '0.8rem' }}
                   />
                   <Bar dataKey="count" fill="hsl(var(--chart-1))" radius={[6, 6, 0, 0]} />
