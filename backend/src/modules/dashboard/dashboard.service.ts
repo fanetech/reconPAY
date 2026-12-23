@@ -24,9 +24,20 @@ export interface DashboardData {
     amount: string;
     byMethod: Array<{ method: string; count: number; amount: string }>;
   };
+  /** Versements reçus des partenaires face à ce qu'ils doivent encore verser. */
+  settlements: {
+    due: string;
+    received: string;
+    outstanding: string;
+    /** Part déjà versée du dû (0 à 1). */
+    rate: number;
+    /** Versé cumulé et reste à verser à la fin de chaque jour de versement. */
+    series: Array<{ date: string; received: string; outstanding: string }>;
+  };
 }
 
-const CACHE_KEY = 'dashboard:summary:v3';
+const CACHE_KEY = 'dashboard:summary:v4';
+const SERIES_MAX_POINTS = 30;
 const CACHE_TTL = 30;
 
 @Injectable()
@@ -104,6 +115,48 @@ export class DashboardService {
       amount: (g._sum.refundAmount ?? 0n).toString(),
     }));
 
+    // Même définition du dû que l'onglet Versements : lignes partenaire
+    // rapprochées, ou en écart de frais seulement (barème connu).
+    const dueRows = await this.prisma.$queryRaw<Array<{ due: bigint }>>(Prisma.sql`
+      SELECT COALESCE(SUM(le."amount"), 0)::bigint AS due
+      FROM "LedgerEntry" le
+      JOIN "Campaign" c ON c."id" = le."campaignId"
+      WHERE c."organizationId" = ${organizationId}
+        AND le."side" = 'RIGHT'
+        AND (
+          le."status" = 'MATCHED'
+          OR (
+            le."status" = 'DISCREPANCY'
+            AND EXISTS (
+              SELECT 1 FROM "CampaignDiscrepancy" cd
+              WHERE cd."rightEntryId" = le."id" AND cd."type" = 'FEES'
+            )
+          )
+        )
+    `);
+    const receiptDays = await this.prisma.$queryRaw<
+      Array<{ day: string; amount: bigint }>
+    >(Prisma.sql`
+      SELECT to_char(date_trunc('day', r."receivedAt"), 'YYYY-MM-DD') AS day,
+             COALESCE(SUM(r."amount"), 0)::bigint AS amount
+      FROM "PartnerSettlementReceipt" r
+      JOIN "Campaign" c ON c."id" = r."campaignId"
+      WHERE c."organizationId" = ${organizationId}
+      GROUP BY 1
+      ORDER BY 1
+    `);
+    const due = dueRows[0]?.due ?? 0n;
+    let cumulative = 0n;
+    const settlementSeries = receiptDays.map((d) => {
+      cumulative += d.amount;
+      return {
+        date: d.day,
+        received: cumulative.toString(),
+        outstanding: (due - cumulative).toString(),
+      };
+    });
+    const received = cumulative;
+
     const denom = matched + discrepancy;
     return {
       generatedAt: new Date().toISOString(),
@@ -134,6 +187,13 @@ export class DashboardService {
         count: refundByMethod.reduce((n, r) => n + r.count, 0),
         amount: refundByMethod.reduce((n, r) => n + BigInt(r.amount), 0n).toString(),
         byMethod: refundByMethod,
+      },
+      settlements: {
+        due: due.toString(),
+        received: received.toString(),
+        outstanding: (due - received).toString(),
+        rate: due > 0n ? Math.min(1, Number((received * 10000n) / due) / 10000) : 0,
+        series: settlementSeries.slice(-SERIES_MAX_POINTS),
       },
     };
   }

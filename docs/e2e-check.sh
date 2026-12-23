@@ -623,6 +623,17 @@ pm=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID2/settlements/summary"
 curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID2/sources/$SR2/settlements" -H "Content-Type: application/json" -d '{"amount":"9900","receivedAt":"2026-07-05T00:00:00.000Z","reference":"VIR-001"}' >/dev/null
 outstanding=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID2/settlements/balances" | python3 -c 'import sys,json;print(json.load(sys.stdin)[0]["outstanding"])' 2>/dev/null)
 [ "$outstanding" = "19800" ] && ok "Versement partiel saisi → reste à recevoir mis à jour (19800)" || ko "Reste à recevoir ($outstanding)"
+# Carte du tableau de bord : versé cumulé face au reste à verser (cache vidé pour lire l'état courant).
+docker exec reconciliation-redis sh -c "redis-cli --scan --pattern 'dashboard:summary:*' | xargs -r redis-cli DEL" >/dev/null 2>&1
+dst=$(curl -s -b /tmp/an.txt "$F/api/backend/dashboard/summary" | python3 -c '
+import sys, json
+d = json.load(sys.stdin); s = d["settlements"]
+due, rec, out = int(s["due"]), int(s["received"]), int(s["outstanding"])
+ok_ = (rec >= 9900 and due >= 29700 and out == due - rec and 0 < s["rate"] <= 1
+       and s["series"] and s["series"][-1]["received"] == s["received"]
+       and "volumeByCategory" in d)
+print("ok" if ok_ else "ko")' 2>/dev/null)
+[ "$dst" = "ok" ] && ok "Tableau de bord: versements (dû, versé, reste, taux, courbe cumulée cohérents)" || ko "Dashboard versements ($dst)"
 
 adm_receipt=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/adm.txt -X POST "$F/api/backend/campaigns/$CID2/sources/$SR2/settlements" -H "Content-Type: application/json" -d '{"amount":"1","receivedAt":"2026-07-05T00:00:00.000Z"}')
 [ "$adm_receipt" = "403" ] && ok "RBAC: ADMIN ne saisit pas de versement (403)" || ko "RBAC versement ($adm_receipt)"

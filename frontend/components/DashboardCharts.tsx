@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   Cell,
@@ -12,7 +14,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { FolderKanban, CheckCircle2, TriangleAlert, Bell, Undo2 } from 'lucide-react';
+import { FolderKanban, CheckCircle2, TriangleAlert, Bell, Undo2, Landmark } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatFcfa, formatPercent } from '@/lib/format';
 
@@ -35,6 +37,13 @@ interface DashboardData {
     count: number;
     amount: string;
     byMethod: Array<{ method: string; count: number; amount: string }>;
+  };
+  settlements: {
+    due: string;
+    received: string;
+    outstanding: string;
+    rate: number;
+    series: Array<{ date: string; received: string; outstanding: string }>;
   };
 }
 
@@ -227,24 +236,82 @@ export function DashboardCharts() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Volume financier par catégorie</CardTitle>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Landmark className="h-4 w-4" /> Versements des partenaires
+          </CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Ce que les partenaires ont déjà versé, face à ce qu'il leur reste à verser.
+          </p>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {data.volumeByCategory.map((c) => (
-              <div key={c.category} className="rounded-lg border p-3">
-                <div className="text-sm font-medium">{c.category}</div>
-                <div className="mt-1 text-xs tabular-nums text-muted-foreground">
-                  {c.count} lignes · {formatFcfa(c.amount)}
+          {Number(data.settlements.due) === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              Aucun montant dû pour le moment : rapprochez des règlements partenaires.
+            </p>
+          ) : (
+            <div className="space-y-6">
+              <div className="grid gap-4 sm:grid-cols-4">
+                <div>
+                  <div className="text-xs text-muted-foreground">Versé</div>
+                  <div className="text-3xl font-semibold tabular-nums">
+                    {formatPercent(data.settlements.rate)}
+                  </div>
+                  <div className="text-xs text-muted-foreground">du montant dû</div>
+                </div>
+                <div>
+                  <div className="text-xs text-muted-foreground">Dû</div>
+                  <div className="text-lg font-semibold tabular-nums">
+                    {formatFcfa(data.settlements.due)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-muted-foreground">Versé</div>
+                  <div className="text-lg font-semibold tabular-nums text-success">
+                    {formatFcfa(data.settlements.received)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-muted-foreground">Reste à verser</div>
+                  <div className="text-lg font-semibold tabular-nums text-warning">
+                    {formatFcfa(data.settlements.outstanding)}
+                  </div>
                 </div>
               </div>
-            ))}
-            {data.volumeByCategory.length === 0 && (
-              <div className="col-span-full py-6 text-center text-sm text-muted-foreground">
-                —
+              <div className="h-2 overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full rounded-full bg-success"
+                  style={{ width: `${Math.round(data.settlements.rate * 100)}%` }}
+                />
               </div>
-            )}
-          </div>
+              {data.settlements.series.length === 0 ? (
+                <p className="py-4 text-center text-sm text-muted-foreground">
+                  Aucun versement saisi : la courbe apparaîtra dès le premier.
+                </p>
+              ) : (
+                <ResponsiveContainer width="100%" height={220}>
+                  <AreaChart
+                    data={data.settlements.series.map((p) => ({
+                      date: p.date,
+                      received: Number(p.received),
+                      outstanding: Number(p.outstanding),
+                    }))}
+                  >
+                    <XAxis dataKey="date" stroke="hsl(var(--muted-foreground))" fontSize={11} tickLine={false} axisLine={false} />
+                    <YAxis stroke="hsl(var(--muted-foreground))" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v: number) => v.toLocaleString('fr-FR')} width={90} />
+                    <Tooltip
+                      formatter={(v: number, name: string) => [
+                        formatFcfa(String(v)),
+                        name === 'received' ? 'Versé (cumulé)' : 'Reste à verser',
+                      ]}
+                      contentStyle={{ background: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: '0.5rem', fontSize: '0.8rem' }}
+                    />
+                    <Area type="monotone" dataKey="received" stackId="1" stroke="hsl(var(--success))" fill="hsl(var(--success) / 0.35)" />
+                    <Area type="monotone" dataKey="outstanding" stackId="1" stroke="hsl(var(--warning))" fill="hsl(var(--warning) / 0.25)" />
+                  </AreaChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>
