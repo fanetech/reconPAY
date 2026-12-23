@@ -368,6 +368,9 @@ export function AlertsPanel({
             tabIndex={0}
             onClick={() => setDetail(a)}
             onKeyDown={(e) => {
+              // Les touches tapées dans un champ de la carte (note d'escalade)
+              // remontent ici : seules celles visant la carte elle-même ouvrent le détail.
+              if (e.target !== e.currentTarget) return;
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
                 setDetail(a);
