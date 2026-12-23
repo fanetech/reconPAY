@@ -635,9 +635,8 @@ curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID2/alerts/run" >/dev
 scope=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID2/alerts" | python3 -c "import sys,json;a=json.load(sys.stdin);print(next((x['scope'] for x in a if x['metric']=='partnerOutstandingDays'),''))" 2>/dev/null)
 [ "$scope" = "SOURCE" ] && ok "Alerte de retard partenaire déclenchée (scope SOURCE)" || ko "Alerte retard partenaire (scope=$scope)"
 
-# Restaure les règles par défaut (seuils réels, pas le seuil de test à 0).
-RULES_DEFAULT=$(echo "$RULES_CUR" | python3 -c "import sys,json;v=json.load(sys.stdin);v=[r for r in v if r['metric']!='partnerOutstandingDays'];v.append({'metric':'partnerOutstandingDays','operator':'GT','threshold':7,'severity':'WARNING'});v.append({'metric':'partnerOutstandingDays','operator':'GT','threshold':15,'severity':'CRITICAL'});print(json.dumps(v))")
-curl -s -b /tmp/adm.txt -X PATCH "$F/api/backend/admin/rules/alerting.rules" -H "Content-Type: application/json" -d "{\"value\": $RULES_DEFAULT}" >/dev/null
+# Restaure les règles telles qu'elles étaient avant le test (seuil de test à 0 retiré).
+curl -s -b /tmp/adm.txt -X PATCH "$F/api/backend/admin/rules/alerting.rules" -H "Content-Type: application/json" -d "{\"value\": $RULES_CUR}" >/dev/null
 docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name='E2E versements';" >/dev/null 2>&1
 rm -f /tmp/e2e_left.csv /tmp/e2e_right.csv
 
