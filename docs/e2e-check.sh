@@ -366,6 +366,49 @@ hist=$(curl -s -b /tmp/an.txt "$M7/manual-history")
 [ "$(echo "$hist" | python3 -c 'import sys,json;h=json.load(sys.stdin)[0];print(bool(h["left"]) and bool(h["right"]))')" = "True" ] && ok "Historique: références gauche et droite présentes" || ko "Références de l'historique"
 [ "$(echo "$hist" | python3 -c 'import sys,json;print(json.load(sys.stdin)[0]["matchedBy"])')" = "Awa Analyste" ] && ok "Historique: auteur de l'appariement (Awa Analyste)" || ko "Auteur de l'historique"
 
+echo "════════ 4i. REMBOURSEMENT D'UN ÉCART (MANQUANT PARTENAIRE / DOUBLON) ════════"
+# Le remboursement est un constat (jamais un ordre de paiement) : il suit le
+# parcours d'un ajustement, donc RG-06/07. Seuls DUPLICATE et MISSING_PARTNER y ouvrent droit.
+docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name='E2E remboursement';" >/dev/null 2>&1
+CID8=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns" -H "Content-Type: application/json" -d '{"name":"E2E remboursement","type":"TRANSACTION_SETTLEMENT"}' | jq_get id)
+SL8=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID8/sources" -H "Content-Type: application/json" -d '{"label":"Transactions","kind":"CSV","side":"LEFT"}' | jq_get id)
+SR8=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID8/sources" -H "Content-Type: application/json" -d '{"label":"Reglements","kind":"CSV","side":"RIGHT"}' | jq_get id)
+printf 'ref;montant;date\nRMB-001;12000;2026-08-01\nRMB-002;8000;2026-08-01\nRMB-003;5000;2026-08-01\nRMB-004;7000;2026-08-01\n' > /tmp/e2e_rmb_left.csv
+printf 'ref;montant;date\nRMB-003;5000;2026-08-01\nRMB-004;7000;2026-08-10\n' > /tmp/e2e_rmb_right.csv
+UL8=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID8/sources/$SL8/upload" -F "file=@/tmp/e2e_rmb_left.csv")
+UR8=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID8/sources/$SR8/upload" -F "file=@/tmp/e2e_rmb_right.csv")
+curl -s -o /dev/null -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID8/batches/$(echo "$UL8" | jq_get batchId)/commit"
+curl -s -o /dev/null -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID8/batches/$(echo "$UR8" | jq_get batchId)/commit"
+curl -s -o /dev/null -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID8/match/run" -H "Content-Type: application/json" -d '{"mode":"GLOBAL"}'
+D8="$F/api/backend/campaigns/$CID8/discrepancies"
+ids_of(){ curl -s -b /tmp/an.txt "$D8?type=$1&pageSize=50" | python3 -c 'import sys,json;print(" ".join(x["id"] for x in json.load(sys.stdin)["items"]))'; }
+set -- $(ids_of MISSING_PARTNER); M1=$1; M2=$2
+set -- $(ids_of TIMING); T1=$1
+post8(){ curl -s -o /tmp/p8.out -w '%{http_code}' -b "$1" -X POST "$D8/$2/$3" -H "Content-Type: application/json" -d "$4"; }
+
+[ "$(post8 /tmp/an.txt $T1 propose '{"comment":"tentative de remboursement","refundMethod":"CASH","refundAmount":"7000"}')" = "400" ] && ok "Remboursement refusé sur un écart de délai (400)" || ko "Remboursement sur TIMING"
+[ "$(post8 /tmp/an.txt $M1 propose '{"comment":"montant sans mode","refundAmount":"12000"}')" = "400" ] && ok "Remboursement refusé sans le mode utilisé (400)" || ko "Remboursement sans mode"
+[ "$(post8 /tmp/an.txt $M1 propose '{"comment":"mode invalide","refundMethod":"BITCOIN","refundAmount":"12000"}')" = "400" ] && ok "Mode de remboursement inconnu refusé (400)" || ko "Mode inconnu"
+rf=$(post8 /tmp/an.txt $M1 propose '{"comment":"client débité sans règlement, remboursé","refundMethod":"MOBILE_MONEY","refundAmount":"12000","refundReference":"RMB-REF-1"}')
+[ "$rf" = "201" ] && ok "Analyste: propose un remboursement (201)" || ko "Proposition de remboursement ($rf)"
+[ "$(curl -s -b /tmp/an.txt "$D8?refunded=true" | python3 -c 'import sys,json;print(json.load(sys.stdin)["total"])')" = "0" ] && ok "Pas « remboursé » avant la validation du superviseur" || ko "Remboursé avant validation"
+[ "$(post8 /tmp/an.txt $M1 validate '{}')" = "403" ] && ok "RG-06: l'analyste ne valide pas un remboursement (403)" || ko "Analyste valide remboursement"
+[ "$(post8 /tmp/sup.txt $M1 validate '{}')" = "201" ] && ok "Superviseur: valide le remboursement" || ko "Validation du remboursement"
+rl=$(curl -s -b /tmp/an.txt "$D8?refunded=true")
+[ "$(echo "$rl" | python3 -c 'import sys,json;d=json.load(sys.stdin);i=d["items"][0];print(d["total"], i["status"], i["refundMethod"], i["refundAmount"], i["refundReference"], bool(i["refundedAt"]))')" = "1 RESOLVED MOBILE_MONEY 12000 RMB-REF-1 True" ] && ok "Filtre « remboursés »: mode, montant, référence et date de remboursement" || ko "Filtre remboursés ($rl)"
+[ "$(curl -s -b /tmp/an.txt "$D8/counts" | jq_get REFUNDED)" = "1" ] && ok "Compteur REFUNDED = 1" || ko "Compteur REFUNDED"
+
+# Un remboursement refusé par le superviseur ne reste pas affiché.
+post8 /tmp/an.txt $M2 propose '{"comment":"remboursement à contrôler","refundMethod":"CASH","refundAmount":"8000"}' >/dev/null
+post8 /tmp/sup.txt $M2 reject '{"comment":"preuve manquante"}' >/dev/null
+[ "$(curl -s -b /tmp/an.txt "$D8?pageSize=50" | python3 -c "import sys,json;print([x['refundMethod'] for x in json.load(sys.stdin)['items'] if x['id']=='$M2'][0])")" = "None" ] && ok "Remboursement refusé: les champs sont effacés (nouvelle proposition à faire)" || ko "Champs conservés après refus"
+
+# Export filtré et tableau de bord (cache Redis vidé pour lire l'état courant).
+curl -s -b /tmp/an.txt "$D8/export.csv?refunded=true" | grep -q "MODE_REMBOURSEMENT" && curl -s -b /tmp/an.txt "$D8/export.csv?refunded=true" | grep -q "MOBILE_MONEY" && ok "Export filtré: colonnes et valeurs de remboursement" || ko "Export remboursements"
+docker exec reconciliation-redis sh -c "redis-cli --scan --pattern 'dashboard:summary:*' | xargs -r redis-cli DEL" >/dev/null 2>&1
+dr=$(curl -s -b /tmp/an.txt "$F/api/backend/dashboard/summary" | python3 -c 'import sys,json;r=json.load(sys.stdin)["refunds"];print(r["count"]>=1 and int(r["amount"])>=12000 and any(m["method"]=="MOBILE_MONEY" for m in r["byMethod"]))')
+[ "$dr" = "True" ] && ok "Tableau de bord: remboursements (nombre, montant, répartition par mode)" || ko "Dashboard remboursements ($dr)"
+
 echo "════════ 5. SUGGESTIONS PAR SIMILARITÉ ════════"
 sg=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID/match/suggestions" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("list" if isinstance(d,list) else "err")')
 [ "$sg" = "list" ] && ok "Endpoint suggestions (liste scorée, déterministe)" || ko "Suggestions ($sg)"
@@ -654,7 +697,7 @@ curl -s -o /dev/null -b /tmp/e2eorg.txt -X POST "$F/api/backend/admin/users/$NUI
 rm -f /tmp/e2enew.txt
 
 echo "════════ NETTOYAGE ════════"
-docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name IN ('E2E demo', 'E2E garde-fou alertes', 'E2E arbitrage'); DELETE FROM \"RuleConfig\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"AuditLog\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"User\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"Organization\" WHERE name='E2E Structure';" >/dev/null 2>&1
+docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name IN ('E2E demo', 'E2E garde-fou alertes', 'E2E arbitrage', 'E2E remboursement'); DELETE FROM \"RuleConfig\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"AuditLog\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"User\" WHERE \"organizationId\" IN (SELECT id FROM \"Organization\" WHERE name='E2E Structure'); DELETE FROM \"Organization\" WHERE name='E2E Structure';" >/dev/null 2>&1
 echo "  (campagne E2E + structure E2E purgées)"
 
 echo ""

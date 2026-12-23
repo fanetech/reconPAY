@@ -18,9 +18,15 @@ export interface DashboardData {
   activeAlerts: number;
   alertsBySeverity: Array<{ severity: string; count: number }>;
   campaignsByStatus: Array<{ status: string; count: number }>;
+  /** Remboursements confirmés par un superviseur (écarts Doublon / Manquant partenaire). */
+  refunds: {
+    count: number;
+    amount: string;
+    byMethod: Array<{ method: string; count: number; amount: string }>;
+  };
 }
 
-const CACHE_KEY = 'dashboard:summary:v2';
+const CACHE_KEY = 'dashboard:summary:v3';
 const CACHE_TTL = 30;
 
 @Injectable()
@@ -86,6 +92,18 @@ export class DashboardService {
       _count: true,
     });
 
+    const refundGroups = await this.prisma.campaignDiscrepancy.groupBy({
+      by: ['refundMethod'],
+      where: { status: 'RESOLVED', refundMethod: { not: null }, ...inOrg },
+      _count: true,
+      _sum: { refundAmount: true },
+    });
+    const refundByMethod = refundGroups.map((g) => ({
+      method: g.refundMethod as string,
+      count: g._count,
+      amount: (g._sum.refundAmount ?? 0n).toString(),
+    }));
+
     const denom = matched + discrepancy;
     return {
       generatedAt: new Date().toISOString(),
@@ -112,6 +130,11 @@ export class DashboardService {
         status: c.status,
         count: c._count,
       })),
+      refunds: {
+        count: refundByMethod.reduce((n, r) => n + r.count, 0),
+        amount: refundByMethod.reduce((n, r) => n + BigInt(r.amount), 0n).toString(),
+        byMethod: refundByMethod,
+      },
     };
   }
 }

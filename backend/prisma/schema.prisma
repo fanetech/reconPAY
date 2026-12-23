@@ -45,6 +45,13 @@ enum DiscrepancyType {
   OTHER
 }
 
+enum RefundMethod {
+  MOBILE_MONEY
+  BANK_TRANSFER
+  CASH
+  CHEQUE
+  OTHER
+}
 enum DiscrepancyStatus {
   OPEN
   IN_PROGRESS
@@ -500,11 +507,18 @@ model CampaignDiscrepancy {
   resolvedBy   String?
   validatedBy  String?
   comment      String?
+  // Remboursement effectué hors plateforme (constat, jamais d'ordre de paiement) :
+  // posé à la proposition, confirmé (refundedAt) à la validation du superviseur.
+  refundMethod    RefundMethod?
+  refundAmount    BigInt?
+  refundReference String?
+  refundedAt      DateTime?
   createdAt    DateTime          @default(now())
   updatedAt    DateTime          @updatedAt
 
   campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
 
   @@index([campaignId, status])
+  @@index([campaignId, refundMethod])
   @@index([type])
 }

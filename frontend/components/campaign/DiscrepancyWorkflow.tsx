@@ -40,12 +40,44 @@ interface Discrepancy {
   resolvedBy: string | null;
   validatedBy: string | null;
   comment: string | null;
+  refundMethod: string | null;
+  refundAmount: string | null;
+  refundReference: string | null;
   updatedAt: string;
   left: EntryRef | null;
   right: EntryRef | null;
 }
 
 const ALL = '__all__';
+// Onglet virtuel : écarts résolus par un remboursement confirmé (filtre `refunded`).
+const REFUNDED = '__refunded__';
+
+/**
+ * Seuls ces types ouvrent droit à un remboursement : le client a payé deux
+ * fois (DUPLICATE) ou a été débité sans règlement du partenaire
+ * (MISSING_PARTNER). Même liste côté serveur.
+ */
+const REFUND_TYPES = new Set(['DUPLICATE', 'MISSING_PARTNER']);
+
+const REFUND_METHODS: Array<{ value: string; label: string }> = [
+  { value: 'MOBILE_MONEY', label: 'Mobile money' },
+  { value: 'BANK_TRANSFER', label: 'Virement bancaire' },
+  { value: 'CASH', label: 'Espèces' },
+  { value: 'CHEQUE', label: 'Chèque' },
+  { value: 'OTHER', label: 'Autre' },
+];
+const refundMethodLabel = (m: string | null): string =>
+  REFUND_METHODS.find((x) => x.value === m)?.label ?? m ?? '';
+
+interface ProposeForm {
+  id: string;
+  amount: string;
+  comment: string;
+  refund: boolean;
+  refundMethod: string;
+  refundAmount: string;
+  refundReference: string;
+}
 
 const ACTION_DONE: Record<string, string> = {
   take: 'Écart pris en charge.',
@@ -118,6 +150,7 @@ const STATUS_FILTERS: Array<{ value: string; label: string }> = [
   { value: 'IN_PROGRESS', label: 'En cours' },
   { value: 'TO_ADJUST', label: 'À valider' },
   { value: 'RESOLVED', label: 'Résolus' },
+  { value: REFUNDED, label: 'Remboursés' },
   { value: 'DISCARDED', label: 'Écartés' },
   { value: 'ESCALATED', label: 'Escaladés' },
 ];
@@ -181,9 +214,7 @@ export function DiscrepancyWorkflow({
   const [total, setTotal] = useState(0);
 
   // Saisie du formulaire de proposition, par écart.
-  const [form, setForm] = useState<{ id: string; amount: string; comment: string } | null>(
-    null,
-  );
+  const [form, setForm] = useState<ProposeForm | null>(null);
   // Suggestion FEES tirée des ajustements déjà résolus pour le même
   // partenaire (aide au remplissage, RG-10 : jamais appliquée seule).
   const [suggestion, setSuggestion] = useState<{
@@ -254,7 +285,8 @@ export function DiscrepancyWorkflow({
         page: String(page),
         pageSize: String(PAGE_SIZE),
       });
-      if (status !== ALL) params.set('status', status);
+      if (status === REFUNDED) params.set('refunded', 'true');
+      else if (status !== ALL) params.set('status', status);
       if (search) params.set('ref', search);
       if (typeFilter) params.set('type', typeFilter);
       if (categoryFilter) params.set('category', categoryFilter);
@@ -344,7 +376,16 @@ export function DiscrepancyWorkflow({
    * l'instructeur la voit avant de saisir, il ne la subit pas.
    */
   async function openProposeForm(d: Discrepancy) {
-    setForm({ id: d.id, amount: '', comment: '' });
+    setForm({
+      id: d.id,
+      amount: '',
+      comment: '',
+      refund: false,
+      refundMethod: 'MOBILE_MONEY',
+      // Le montant à rembourser est celui de la transaction concernée.
+      refundAmount: (d.left?.amount ?? d.right?.amount ?? '').replace(/[^0-9]/g, ''),
+      refundReference: '',
+    });
     setSuggestion(null);
     if (d.type !== 'FEES') return;
     const res = await fetch(
@@ -435,7 +476,8 @@ export function DiscrepancyWorkflow({
   // effectivement affiché (statut, type, canal, référence), pas toute la
   // campagne (cet export-là existe déjà sur « Écarts détectés »).
   const exportParams = new URLSearchParams();
-  if (status !== ALL) exportParams.set('status', status);
+  if (status === REFUNDED) exportParams.set('refunded', 'true');
+  else if (status !== ALL) exportParams.set('status', status);
   if (typeFilter) exportParams.set('type', typeFilter);
   if (categoryFilter) exportParams.set('category', categoryFilter);
   if (search) exportParams.set('ref', search);
@@ -484,9 +526,14 @@ export function DiscrepancyWorkflow({
         <Tabs value={status} onValueChange={setStatus}>
           <TabsList className="flex-wrap">
             {STATUS_FILTERS.map((f) => {
+              // REFUNDED est un sous-ensemble de RESOLVED : l'exclure du total.
               const n = f.value === ALL
-                ? Object.values(counts).reduce((a, b) => a + b, 0)
-                : (counts[f.value] ?? 0);
+                ? Object.entries(counts)
+                    .filter(([k]) => k !== 'REFUNDED')
+                    .reduce((a, [, v]) => a + v, 0)
+                : f.value === REFUNDED
+                  ? (counts.REFUNDED ?? 0)
+                  : (counts[f.value] ?? 0);
               return (
                 <TabsTrigger key={f.value} value={f.value}>
                   {f.label}
@@ -785,6 +832,25 @@ export function DiscrepancyWorkflow({
                     </TableCell>
                     <TableCell>
                       <DiscrepancyStatusBadge status={d.status} />
+                      {d.refundMethod && (
+                        <div
+                          className={`mt-1 inline-flex w-fit flex-col rounded-md border px-2 py-1 text-[11px] leading-tight ${
+                            d.status === 'RESOLVED'
+                              ? 'border-success/40 bg-success/10 text-success'
+                              : 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                          }`}
+                        >
+                          <span className="font-medium">
+                            {d.status === 'RESOLVED' ? 'Remboursé' : 'Remboursement à valider'}
+                          </span>
+                          <span className="tabular-nums">
+                            {formatFcfa(d.refundAmount)} · {refundMethodLabel(d.refundMethod)}
+                          </span>
+                          {d.refundReference && (
+                            <span className="font-mono">{d.refundReference}</span>
+                          )}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {d.amountGap ? (
@@ -877,17 +943,23 @@ export function DiscrepancyWorkflow({
                               disabled={busy}
                               onClick={() =>
                                 setConfirmRequest({
-                                  title: 'Valider l’ajustement ?',
+                                  title: d.refundMethod
+                                    ? 'Valider le remboursement ?'
+                                    : 'Valider l’ajustement ?',
                                   description:
                                     `Écart sur ${ref}` +
-                                    (d.amountGap ? ` (${formatFcfa(d.amountGap)})` : '') +
+                                    (d.refundMethod
+                                      ? ` : remboursement de ${formatFcfa(d.refundAmount)} (${refundMethodLabel(d.refundMethod)}) déclaré comme effectué`
+                                      : d.amountGap
+                                        ? ` (${formatFcfa(d.amountGap)})`
+                                        : '') +
                                     '. Il passera à « Résolu » et ne pourra plus être modifié.',
                                   confirmLabel: 'Valider',
                                   onConfirm: () => act(d.id, 'validate'),
                                 })
                               }
                             >
-                              Valider l&apos;ajustement
+                              {d.refundMethod ? 'Valider le remboursement' : 'Valider l\u2019ajustement'}
                             </Button>
                             <Button
                               size="sm"
@@ -987,6 +1059,73 @@ export function DiscrepancyWorkflow({
                               </Button>
                             </div>
                           )}
+                          {REFUND_TYPES.has(d.type) && (
+                            <div className="space-y-2 rounded-md border bg-background p-2.5">
+                              <div className="flex flex-wrap gap-1.5">
+                                {[
+                                  { v: false, label: 'Justification seule' },
+                                  { v: true, label: 'Rembourser le client' },
+                                ].map((o) => (
+                                  <button
+                                    key={String(o.v)}
+                                    type="button"
+                                    onClick={() => setForm({ ...form, refund: o.v })}
+                                    className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                                      form.refund === o.v
+                                        ? 'border-primary bg-primary text-primary-foreground'
+                                        : 'text-muted-foreground hover:bg-muted'
+                                    }`}
+                                  >
+                                    {o.label}
+                                  </button>
+                                ))}
+                              </div>
+                              {form.refund && (
+                                <div className="space-y-2">
+                                  <p className="text-xs text-muted-foreground">
+                                    Indiquez le remboursement déjà effectué : la plateforme
+                                    n&apos;émet aucun paiement, elle le consigne pour validation.
+                                  </p>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {REFUND_METHODS.map((m) => (
+                                      <button
+                                        key={m.value}
+                                        type="button"
+                                        onClick={() => setForm({ ...form, refundMethod: m.value })}
+                                        className={`rounded-full border px-2.5 py-1 text-xs transition-colors ${
+                                          form.refundMethod === m.value
+                                            ? 'border-primary bg-primary/10 font-medium text-primary'
+                                            : 'text-muted-foreground hover:bg-muted'
+                                        }`}
+                                      >
+                                        {m.label}
+                                      </button>
+                                    ))}
+                                  </div>
+                                  <div className="grid gap-2 sm:grid-cols-2">
+                                    <Input
+                                      inputMode="numeric"
+                                      placeholder="Montant remboursé (FCFA)"
+                                      value={form.refundAmount}
+                                      onChange={(e) =>
+                                        setForm({
+                                          ...form,
+                                          refundAmount: e.target.value.replace(/[^0-9]/g, ''),
+                                        })
+                                      }
+                                    />
+                                    <Input
+                                      placeholder="Référence du remboursement (optionnel)"
+                                      value={form.refundReference}
+                                      onChange={(e) =>
+                                        setForm({ ...form, refundReference: e.target.value })
+                                      }
+                                    />
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
                           {/* Seul FEES porte un véritable écart de montant à
                               ajuster — TIMING, MISSING_*, DUPLICATE n'ont
                               jamais d'amountGap à la détection. */}
@@ -1019,11 +1158,24 @@ export function DiscrepancyWorkflow({
                             </Button>
                             <Button
                               size="sm"
-                              disabled={busy || form.comment.trim().length < 5}
+                              disabled={
+                                busy ||
+                                form.comment.trim().length < 5 ||
+                                (form.refund && !/^[1-9]\d*$/.test(form.refundAmount))
+                              }
                               onClick={() =>
                                 act(d.id, 'propose', {
                                   ...(form.amount.trim()
                                     ? { amountGap: form.amount.trim() }
+                                    : {}),
+                                  ...(REFUND_TYPES.has(d.type) && form.refund
+                                    ? {
+                                        refundMethod: form.refundMethod,
+                                        refundAmount: form.refundAmount,
+                                        ...(form.refundReference.trim()
+                                          ? { refundReference: form.refundReference.trim() }
+                                          : {}),
+                                      }
                                     : {}),
                                   comment: form.comment.trim(),
                                 })

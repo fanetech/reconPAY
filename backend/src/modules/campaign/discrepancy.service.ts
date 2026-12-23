@@ -111,11 +111,16 @@ export class DiscrepancyService {
     ref?: string,
     type?: DiscrepancyType,
     category?: string,
+    refunded?: boolean,
   ): Promise<Prisma.CampaignDiscrepancyWhereInput | null> {
     const where: Prisma.CampaignDiscrepancyWhereInput = {
       campaignId,
       ...(status ? { status } : {}),
       ...(type ? { type } : {}),
+      // « Remboursé » = remboursement confirmé par la validation du superviseur.
+      ...(refunded
+        ? { status: DiscrepancyStatus.RESOLVED, refundMethod: { not: null } }
+        : {}),
     };
     // Chaque critère résolu sur `LedgerEntry` (référence, catégorie) produit
     // son propre OR gauche/droite ; les combiner directement écraserait le
@@ -155,8 +160,9 @@ export class DiscrepancyService {
     ref?: string,
     type?: DiscrepancyType,
     category?: string,
+    refunded?: boolean,
   ) {
-    const where = await this.buildWhere(campaignId, status, ref, type, category);
+    const where = await this.buildWhere(campaignId, status, ref, type, category, refunded);
     if (where === null) {
       return { items: [], total: 0, page: Math.max(page, 1), pageSize };
     }
@@ -194,8 +200,9 @@ export class DiscrepancyService {
     ref?: string,
     type?: DiscrepancyType,
     category?: string,
+    refunded?: boolean,
   ): Promise<{ header: string[]; rows: (string | number)[][] }> {
-    const where = await this.buildWhere(campaignId, status, ref, type, category);
+    const where = await this.buildWhere(campaignId, status, ref, type, category, refunded);
     const discrepancies = where === null
       ? []
       : await this.prisma.campaignDiscrepancy.findMany({
@@ -220,6 +227,9 @@ export class DiscrepancyService {
       'PRIS_EN_CHARGE_PAR',
       'PROPOSE_PAR',
       'VALIDE_PAR',
+      'MODE_REMBOURSEMENT',
+      'MONTANT_REMBOURSE',
+      'REF_REMBOURSEMENT',
       'MISE_A_JOUR',
     ];
     const rows = data.map((d) => [
@@ -238,6 +248,9 @@ export class DiscrepancyService {
       d.assignedToName ?? '',
       d.resolvedBy ?? '',
       d.validatedBy ?? '',
+      d.refundMethod ?? '',
+      d.refundAmount !== null && d.refundAmount !== undefined ? Number(d.refundAmount) : '',
+      d.refundReference ?? '',
       d.updatedAt.toISOString(),
     ]);
     return { header, rows };
@@ -249,8 +262,9 @@ export class DiscrepancyService {
     ref?: string,
     type?: DiscrepancyType,
     category?: string,
+    refunded?: boolean,
   ): Promise<string> {
-    const { header, rows } = await this.filteredTable(campaignId, status, ref, type, category);
+    const { header, rows } = await this.filteredTable(campaignId, status, ref, type, category, refunded);
     return toCsv(header, rows);
   }
 
@@ -260,8 +274,9 @@ export class DiscrepancyService {
     ref?: string,
     type?: DiscrepancyType,
     category?: string,
+    refunded?: boolean,
   ): Promise<Buffer> {
-    const { header, rows } = await this.filteredTable(campaignId, status, ref, type, category);
+    const { header, rows } = await this.filteredTable(campaignId, status, ref, type, category, refunded);
     return toExcel('Traitement des écarts', header, rows);
   }
 
@@ -327,6 +342,13 @@ export class DiscrepancyService {
     });
     const out: Record<string, number> = {};
     for (const r of rows) out[r.status] = r._count;
+    out.REFUNDED = await this.prisma.campaignDiscrepancy.count({
+      where: {
+        campaignId,
+        status: DiscrepancyStatus.RESOLVED,
+        refundMethod: { not: null },
+      },
+    });
     return out;
   }
 
@@ -520,8 +542,10 @@ export class DiscrepancyService {
       );
     }
     this.assertMayTreat(d, actor);
+    const refund = this.parseRefund(d.type, dto);
     const data: Prisma.CampaignDiscrepancyUpdateInput = {
       status: DiscrepancyStatus.TO_ADJUST,
+      ...refund,
       resolvedBy: actor.userId,
       // Proposer sans prise en charge préalable attribue l'écart : un refus
       // le renverra à son proposant et à lui seul.
@@ -533,6 +557,38 @@ export class DiscrepancyService {
     if (dto.amountGap !== undefined) data.amountGap = BigInt(dto.amountGap);
 
     return this.prisma.campaignDiscrepancy.update({ where: { id }, data });
+  }
+
+  /**
+   * Champs de remboursement d'une proposition. Seuls DUPLICATE (le client a
+   * payé deux fois) et MISSING_PARTNER (débité sans règlement du partenaire)
+   * ouvrent droit à un remboursement ; mode et montant vont ensemble, une
+   * demi-saisie n'aurait aucune valeur de preuve.
+   */
+  private parseRefund(
+    type: DiscrepancyType,
+    dto: ProposeAdjustmentDto,
+  ): Pick<
+    Prisma.CampaignDiscrepancyUpdateInput,
+    'refundMethod' | 'refundAmount' | 'refundReference'
+  > {
+    const { refundMethod, refundAmount, refundReference } = dto;
+    if (!refundMethod && !refundAmount && !refundReference) return {};
+    if (type !== DiscrepancyType.DUPLICATE && type !== DiscrepancyType.MISSING_PARTNER) {
+      throw new BadRequestException(
+        'Un remboursement ne concerne que les écarts Doublon et Manquant (partenaire).',
+      );
+    }
+    if (!refundMethod || !refundAmount) {
+      throw new BadRequestException(
+        'Un remboursement exige le mode utilisé et le montant remboursé.',
+      );
+    }
+    return {
+      refundMethod,
+      refundAmount: BigInt(refundAmount),
+      refundReference: refundReference?.trim() || null,
+    };
   }
 
   /**
@@ -554,7 +610,12 @@ export class DiscrepancyService {
     }
     return this.prisma.campaignDiscrepancy.update({
       where: { id },
-      data: { status: DiscrepancyStatus.RESOLVED, validatedBy: userId },
+      data: {
+        status: DiscrepancyStatus.RESOLVED,
+        validatedBy: userId,
+        // Le remboursement n'est « confirmé » qu'ici, par un second regard.
+        ...(d.refundMethod ? { refundedAt: new Date() } : {}),
+      },
     });
   }
 
@@ -588,6 +649,10 @@ export class DiscrepancyService {
         resolvedBy: null,
         assignedTo: d.resolvedBy ?? d.assignedTo,
         comment: `Ajustement refusé : ${dto.comment}`,
+        // La reprise est une nouvelle proposition : un remboursement refusé ne reste pas affiché.
+        refundMethod: null,
+        refundAmount: null,
+        refundReference: null,
       },
     });
   }

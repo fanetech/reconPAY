@@ -12,7 +12,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { FolderKanban, CheckCircle2, TriangleAlert, Bell } from 'lucide-react';
+import { FolderKanban, CheckCircle2, TriangleAlert, Bell, Undo2 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatFcfa, formatPercent } from '@/lib/format';
 
@@ -31,7 +31,20 @@ interface DashboardData {
   activeAlerts: number;
   alertsBySeverity: Array<{ severity: string; count: number }>;
   campaignsByStatus: Array<{ status: string; count: number }>;
+  refunds: {
+    count: number;
+    amount: string;
+    byMethod: Array<{ method: string; count: number; amount: string }>;
+  };
 }
+
+const REFUND_METHOD_LABEL: Record<string, string> = {
+  MOBILE_MONEY: 'Mobile money',
+  BANK_TRANSFER: 'Virement bancaire',
+  CASH: 'Espèces',
+  CHEQUE: 'Chèque',
+  OTHER: 'Autre',
+};
 
 const SEV_COLORS: Record<string, string> = {
   CRITICAL: 'hsl(var(--destructive))',
@@ -158,6 +171,59 @@ export function DashboardCharts() {
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Undo2 className="h-4 w-4" /> Remboursements
+          </CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Écarts Doublon et Manquant (partenaire) résolus par un remboursement validé par un superviseur.
+          </p>
+        </CardHeader>
+        <CardContent>
+          {data.refunds.count === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              Aucun remboursement validé pour le moment.
+            </p>
+          ) : (
+            <div className="grid gap-6 sm:grid-cols-[auto_1fr] sm:items-center">
+              <div>
+                <div className="text-3xl font-semibold tabular-nums">
+                  {formatFcfa(data.refunds.amount)}
+                </div>
+                <div className="mt-1 text-sm text-muted-foreground">
+                  {data.refunds.count} écart(s) remboursé(s)
+                </div>
+              </div>
+              <div className="space-y-2">
+                {data.refunds.byMethod.map((m) => {
+                  const total = Number(data.refunds.amount) || 1;
+                  const pct = Math.round((Number(m.amount) / total) * 100);
+                  return (
+                    <div key={m.method}>
+                      <div className="flex justify-between text-xs">
+                        <span className="font-medium">
+                          {REFUND_METHOD_LABEL[m.method] ?? m.method}
+                        </span>
+                        <span className="tabular-nums text-muted-foreground">
+                          {m.count} · {formatFcfa(m.amount)}
+                        </span>
+                      </div>
+                      <div className="mt-1 h-2 overflow-hidden rounded-full bg-muted">
+                        <div
+                          className="h-full rounded-full bg-primary"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

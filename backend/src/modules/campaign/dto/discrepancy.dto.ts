@@ -1,12 +1,15 @@
+import { RefundMethod } from '@prisma/client';
 import {
   ArrayMaxSize,
   ArrayNotEmpty,
+  IsEnum,
   IsIn,
   IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
   Matches,
+  MaxLength,
   MinLength,
 } from 'class-validator';
 
@@ -33,6 +36,27 @@ export class ProposeAdjustmentDto {
   @IsNotEmpty({ message: 'Une justification est requise.' })
   @MinLength(5, { message: 'La justification doit être explicite (5 caractères minimum).' })
   comment!: string;
+
+  /**
+   * Remboursement déjà effectué auprès du client (DUPLICATE et
+   * MISSING_PARTNER seulement). La plateforme n'émet aucun paiement : elle
+   * consigne le mode utilisé, le montant et la référence, puis un
+   * superviseur valide comme pour tout ajustement (RG-06/07).
+   */
+  @IsOptional()
+  @IsEnum(RefundMethod, { message: 'Mode de remboursement invalide.' })
+  refundMethod?: RefundMethod;
+
+  @IsOptional()
+  @Matches(/^[1-9]\d*$/, {
+    message: 'Le montant remboursé doit être un entier positif en FCFA.',
+  })
+  refundAmount?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  refundReference?: string;
 }
 
 export class RejectAdjustmentDto {
