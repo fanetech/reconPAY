@@ -35,7 +35,7 @@ Les chiffres ci-dessous ont été relevés en rejouant l'import et le rapprochem
 | Doublon | 2 |
 | Manquant interne | 2 |
 
-**Alerte principale** : CRITIQUE, « Taux d'échec du canal Application Mobile à 40 % (> seuil 20 %) ».
+**Alerte principale** : CRITIQUE, « Taux d'échec du moyen de paiement Moov Money à 22,7 % (> seuil 20 %) ». Deux avertissements l'accompagnent : Orange Money à 20 % et Wave à 12,5 % (seuil 10 %). Le taux se mesure par moyen de paiement, pas par canal.
 
 **Dû aux partenaires (versements)** : 1 003 835 FCFA au total.
 
@@ -88,12 +88,12 @@ Les chiffres ci-dessous ont été relevés en rejouant l'import et le rapprochem
 
 ## 3. Remboursement d'un client — 50 s
 
-On garde l'écart **Manquant (partenaire)** `OM-261002-847006` (5 050 FCFA, canal Application Mobile) : le client a été débité, Orange n'a rien réglé. C'est la même transaction que celle de l'alerte de l'étape 5.
+On garde l'écart **Manquant (partenaire)** `MV-261003-324345` (5 050 FCFA, Moov Money) : le client a été débité, Moov n'a rien réglé. C'est une ligne du moyen de paiement de l'alerte de l'étape 5.
 
 | Fenêtre | Action | À montrer |
 |---|---|---|
-| Analyste | Ouvrir l'écart (recherche : `OM-261002`) → **Proposer un ajustement** → **Rembourser le client** | Le montant est prérempli (5 050) |
-| Analyste | Choisir **Mobile money**, référence `RMB-DEMO-001`, justification « Client débité, aucun règlement reçu d'Orange. » → **Envoyer en validation** | Badge « Remboursement à valider » |
+| Analyste | Ouvrir l'écart (recherche : `MV-261003-32`) → **Proposer un ajustement** → **Rembourser le client** | Le montant est prérempli (5 050) |
+| Analyste | Choisir **Mobile money**, référence `RMB-DEMO-001`, justification « Client débité, aucun règlement reçu de Moov. » → **Envoyer en validation** | Badge « Remboursement à valider » |
 | Superviseur | Onglet **À valider** → **Valider le remboursement** → **Valider** | Passe « Résolu » |
 | Superviseur | Onglet **Remboursés** | Une ligne : « Remboursé · 5 050 FCFA · Mobile money · RMB-DEMO-001 » |
 
@@ -113,14 +113,14 @@ On garde l'écart **Manquant (partenaire)** `OM-261002-847006` (5 050 FCFA, cana
 
 | Action (analyste) | À montrer |
 |---|---|
-| Onglet **Alertes** → **Évaluer les seuils** | Alerte CRITIQUE sur **Application Mobile**, 40 % |
+| Onglet **Alertes** → **Évaluer les seuils** | Alerte CRITIQUE sur **Moov Money**, 22,7 % ; avertissements Orange Money (20 %) et Wave (12,5 %) |
 | Ouvrir l'alerte | Règle, valeur observée, lignes concernées |
-| **Voir les écarts du canal Application Mobile** | La liste s'ouvre filtrée sur ce canal |
+| **Voir les écarts du moyen de paiement Moov Money** | La liste s'ouvre filtrée sur ce moyen de paiement |
 | Revenir et **Confirmer** l'alerte | Statut mis à jour |
 
-D'autres alertes en avertissement apparaissent aussi (écarts ouverts, canaux au-dessus de 10 %). Rester sur la CRITIQUE.
+D'autres alertes en avertissement apparaissent aussi (écarts ouverts, moyens de paiement au-dessus de 10 %). Rester sur la CRITIQUE.
 
-**À dire** : « Ce canal est à 40 % d'écarts alors que les autres restent sous 15 %. L'alerte dit pourquoi elle s'est déclenchée, et c'est l'analyste qui la qualifie. »
+**À dire** : « Moov Money dépasse 20 % d'écarts, Orange est à la limite et Wave reste sous 13 %. On mesure l'échec par moyen de paiement, parce que c'est lui qui dépend d'un partenaire. L'alerte dit pourquoi elle s'est déclenchée, et c'est l'analyste qui la qualifie. »
 
 **Attention** : en direct, l'alerte utilise le **seuil fixe de 20 %**. Le seuil calculé à 13 % de ta diapositive demande un historique que cette campagne n'a pas. Présente-le comme un exemple distinct : « Avec un historique, le seuil se calcule canal par canal, comme sur la diapositive précédente. »
 
