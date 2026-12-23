@@ -23,11 +23,6 @@ export class CreateSettlementReceiptDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(60)
-  category?: string;
-
-  @IsOptional()
-  @IsString()
   @MaxLength(120)
   reference?: string;
 

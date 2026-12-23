@@ -612,6 +612,8 @@ curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID2/match/run" -H "Co
 
 due=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID2/settlements/balances" | python3 -c 'import sys,json;print(json.load(sys.stdin)[0]["due"])' 2>/dev/null)
 [ "$due" = "29700" ] && ok "Solde partenaire : dû calculé (MATCHED+DISCREPANCY/FEES = 29700)" || ko "Solde partenaire dû ($due)"
+pm=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID2/settlements/summary" | python3 -c 'import sys,json;b=json.load(sys.stdin)["byPaymentMethod"];print(",".join(c["paymentMethod"]+":"+c["due"]+":"+c["outstanding"] for c in b))' 2>/dev/null)
+[ "$pm" = "Reglements Orange Money:29700:29700" ] && ok "Solde par moyen de paiement : une ligne par partenaire (dû 29700, reste 29700)" || ko "Solde par moyen de paiement ($pm)"
 
 curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID2/sources/$SR2/settlements" -H "Content-Type: application/json" -d '{"amount":"9900","receivedAt":"2026-07-05T00:00:00.000Z","reference":"VIR-001"}' >/dev/null
 outstanding=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID2/settlements/balances" | python3 -c 'import sys,json;print(json.load(sys.stdin)[0]["outstanding"])' 2>/dev/null)

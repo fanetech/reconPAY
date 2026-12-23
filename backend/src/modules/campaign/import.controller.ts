@@ -48,11 +48,11 @@ export class ImportController {
    */
   @Get('settlements/summary')
   async settlementsSummary(@Param('campaignId') campaignId: string) {
-    const [totals, byCategory] = await Promise.all([
+    const [totals, byPaymentMethod] = await Promise.all([
       this.settlements.campaignTotals(campaignId),
-      this.settlements.listByCategory(campaignId),
+      this.settlements.listByPaymentMethod(campaignId),
     ]);
-    return { totals, byCategory };
+    return { totals, byPaymentMethod };
   }
 
   /**
@@ -212,15 +212,6 @@ export class ImportController {
     @Param('sourceId') sourceId: string,
   ) {
     return this.settlements.listReceipts(campaignId, sourceId);
-  }
-
-  /** Canaux présents dans les lignes de cette source (peuple le formulaire de saisie). */
-  @Get('sources/:sourceId/settlements/categories')
-  listSourceCategories(
-    @Param('campaignId') campaignId: string,
-    @Param('sourceId') sourceId: string,
-  ) {
-    return this.settlements.listSourceCategories(campaignId, sourceId);
   }
 
   /** Saisie manuelle d'un versement reçu (RG-10 : simple constat). */

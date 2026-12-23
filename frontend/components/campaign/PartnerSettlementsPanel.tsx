@@ -9,13 +9,6 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import {
   Table,
   TableBody,
   TableCell,
@@ -36,8 +29,9 @@ interface PartnerBalance {
   oldestUncoveredDate: string | null;
 }
 
-interface CategoryBalance {
-  category: string;
+interface PaymentMethodBalance {
+  sourceId: string;
+  paymentMethod: string;
   due: string;
   received: string;
   outstanding: string;
@@ -53,7 +47,6 @@ interface Receipt {
   id: string;
   amount: string;
   receivedAt: string;
-  category: string | null;
   reference: string | null;
   comment: string | null;
   createdAt: string;
@@ -61,11 +54,11 @@ interface Receipt {
 
 /**
  * Suivi des versements réellement reçus par partenaire de paiement (une
- * source RIGHT = un partenaire). Un partenaire règle souvent en plusieurs
- * tranches, réparties par canal — ce panneau affiche le solde global de la
- * campagne, le détail par canal, et permet de saisir chaque versement (avec
- * le canal qu'il couvre) au fur et à mesure. RG-10 : le système ne fait
- * jamais d'action corrective automatique, il constate et alerte.
+ * source RIGHT = un partenaire = un moyen de paiement : Orange Money, Moov,
+ * Wave…). Un partenaire règle souvent en plusieurs tranches — ce panneau
+ * affiche le solde global de la campagne, le détail par moyen de paiement, et
+ * permet de saisir chaque versement au fur et à mesure. RG-10 : le système ne
+ * fait jamais d'action corrective automatique, il constate et alerte.
  */
 export function PartnerSettlementsPanel({
   campaignId,
@@ -75,7 +68,7 @@ export function PartnerSettlementsPanel({
   role: Role;
 }) {
   const [totals, setTotals] = useState<CampaignTotals | null>(null);
-  const [byCategory, setByCategory] = useState<CategoryBalance[]>([]);
+  const [byMethod, setByMethod] = useState<PaymentMethodBalance[]>([]);
   const [balances, setBalances] = useState<PartnerBalance[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -91,7 +84,7 @@ export function PartnerSettlementsPanel({
     if (summaryRes.ok) {
       const s = await summaryRes.json();
       setTotals(s.totals);
-      setByCategory(s.byCategory);
+      setByMethod(s.byPaymentMethod);
     }
     if (balancesRes.ok) setBalances(await balancesRes.json());
     setLoading(false);
@@ -117,8 +110,8 @@ export function PartnerSettlementsPanel({
     <div className="space-y-6">
       <p className="text-sm text-muted-foreground">
         Montant reconnu par le rapprochement, versements reçus saisis
-        manuellement (par canal), et reste à recevoir. Un partenaire peut
-        régler en plusieurs tranches.
+        manuellement (par moyen de paiement), et reste à recevoir. Un
+        partenaire peut régler en plusieurs tranches.
       </p>
 
       {totals && (
@@ -135,10 +128,10 @@ export function PartnerSettlementsPanel({
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Solde par canal</CardTitle>
+          <CardTitle className="text-base">Solde par moyen de paiement</CardTitle>
         </CardHeader>
         <CardContent>
-          {byCategory.length === 0 ? (
+          {byMethod.length === 0 ? (
             <p className="py-6 text-center text-sm text-muted-foreground">
               Aucune donnée de règlement reconnue pour l'instant.
             </p>
@@ -146,16 +139,16 @@ export function PartnerSettlementsPanel({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Canal</TableHead>
+                  <TableHead>Moyen de paiement</TableHead>
                   <TableHead className="text-right">Dû</TableHead>
                   <TableHead className="text-right">Versé</TableHead>
                   <TableHead className="text-right">Reste</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {byCategory.map((c) => (
-                  <TableRow key={c.category}>
-                    <TableCell>{c.category}</TableCell>
+                {byMethod.map((c) => (
+                  <TableRow key={c.sourceId}>
+                    <TableCell>{c.paymentMethod}</TableCell>
                     <TableCell className="text-right tabular-nums">
                       {formatFcfa(c.due)}
                     </TableCell>
@@ -212,12 +205,10 @@ function PartnerCard({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState<Receipt[]>([]);
   const [formOpen, setFormOpen] = useState(false);
-  const [categories, setCategories] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({
     amount: '',
     receivedAt: new Date().toISOString().slice(0, 10),
-    category: '',
     reference: '',
     comment: '',
   });
@@ -236,19 +227,6 @@ function PartnerCard({
     if (next) await loadHistory();
   }
 
-  async function openForm() {
-    setFormOpen(true);
-    const res = await fetch(
-      `/api/backend/campaigns/${campaignId}/sources/${balance.sourceId}/settlements/categories`,
-      { cache: 'no-store' },
-    );
-    if (res.ok) {
-      const list: string[] = await res.json();
-      setCategories(list);
-      setForm((f) => ({ ...f, category: list[0] ?? '' }));
-    }
-  }
-
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -261,7 +239,6 @@ function PartnerCard({
           body: JSON.stringify({
             amount: form.amount,
             receivedAt: new Date(form.receivedAt).toISOString(),
-            category: form.category || undefined,
             reference: form.reference || undefined,
             comment: form.comment || undefined,
           }),
@@ -272,7 +249,6 @@ function PartnerCard({
       setForm({
         amount: '',
         receivedAt: new Date().toISOString().slice(0, 10),
-        category: '',
         reference: '',
         comment: '',
       });
@@ -308,7 +284,7 @@ function PartnerCard({
         {canRecord && (
           <div className="space-y-2">
             {!formOpen ? (
-              <Button size="sm" variant="secondary" onClick={openForm}>
+              <Button size="sm" variant="secondary" onClick={() => setFormOpen(true)}>
                 <PlusCircle className="h-3.5 w-3.5" /> Saisir un versement
               </Button>
             ) : (
@@ -334,24 +310,6 @@ function PartnerCard({
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label className="text-xs text-muted-foreground">Canal</Label>
-                    <Select
-                      value={form.category}
-                      onValueChange={(v) => setForm({ ...form, category: v })}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Choisir un canal" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {categories.map((c) => (
-                          <SelectItem key={c} value={c}>
-                            {c}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-1">
                     <Label className="text-xs text-muted-foreground">Référence (optionnel)</Label>
                     <Input
                       value={form.reference}
@@ -368,7 +326,7 @@ function PartnerCard({
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button type="submit" size="sm" disabled={busy || !form.category}>
+                  <Button type="submit" size="sm" disabled={busy || !form.amount}>
                     {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Enregistrer
                   </Button>
                   <Button
@@ -400,7 +358,6 @@ function PartnerCard({
                 <TableRow>
                   <TableHead>Date</TableHead>
                   <TableHead className="text-right">Montant</TableHead>
-                  <TableHead>Canal</TableHead>
                   <TableHead>Référence</TableHead>
                   <TableHead>Commentaire</TableHead>
                 </TableRow>
@@ -408,7 +365,7 @@ function PartnerCard({
               <TableBody>
                 {history.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-center text-sm text-muted-foreground">
+                    <TableCell colSpan={4} className="text-center text-sm text-muted-foreground">
                       Aucun versement saisi.
                     </TableCell>
                   </TableRow>
@@ -417,7 +374,6 @@ function PartnerCard({
                     <TableRow key={r.id}>
                       <TableCell className="text-muted-foreground">{formatDate(r.receivedAt)}</TableCell>
                       <TableCell className="text-right tabular-nums">{formatFcfa(r.amount)}</TableCell>
-                      <TableCell>{r.category ?? '—'}</TableCell>
                       <TableCell className="font-mono text-xs">{r.reference ?? '—'}</TableCell>
                       <TableCell className="text-muted-foreground">{r.comment ?? '—'}</TableCell>
                     </TableRow>

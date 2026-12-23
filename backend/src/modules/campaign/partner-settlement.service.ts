@@ -21,15 +21,18 @@ export interface CampaignSettlementTotals {
   outstanding: string;
 }
 
-/** Solde de versement ventilé par canal (toutes sources RIGHT confondues). */
-export interface CategorySettlementBalance {
-  category: string;
+/**
+ * Solde de versement par moyen de paiement. Un partenaire de paiement
+ * (Orange Money, Moov, Wave…) règle pour son propre moyen de paiement : une
+ * source RIGHT correspond donc à une ligne.
+ */
+export interface PaymentMethodSettlementBalance {
+  sourceId: string;
+  paymentMethod: string;
   due: string;
   received: string;
   outstanding: string;
 }
-
-const NO_CATEGORY_LABEL = 'Sans catégorie';
 
 /**
  * Suivi des versements réellement reçus par partenaire de paiement (une
@@ -65,27 +68,11 @@ export class PartnerSettlementService {
         sourceId,
         amount: BigInt(dto.amount),
         receivedAt: new Date(dto.receivedAt),
-        category: dto.category,
         reference: dto.reference,
         comment: dto.comment,
         recordedBy: userId,
       },
     });
-  }
-
-  /** Canaux présents dans les lignes RIGHT d'une source (peuple le sélecteur de saisie). */
-  async listSourceCategories(
-    campaignId: string,
-    sourceId: string,
-  ): Promise<string[]> {
-    await this.getRightSource(campaignId, sourceId);
-    const rows = await this.prisma.$queryRaw<Array<{ category: string }>>(Prisma.sql`
-      SELECT DISTINCT COALESCE(le."category", ${NO_CATEGORY_LABEL}) AS category
-      FROM "LedgerEntry" le
-      WHERE le."sourceId" = ${sourceId} AND le."side" = 'RIGHT'
-      ORDER BY 1
-    `);
-    return rows.map((r) => r.category);
   }
 
   /** Historique des versements d'une source, du plus récent au plus ancien. */
@@ -232,14 +219,20 @@ export class PartnerSettlementService {
     };
   }
 
-  /** Solde (dû/versé/reste) ventilé par canal, toutes sources RIGHT confondues. */
-  async listByCategory(
+  /** Solde (dû/versé/reste) par moyen de paiement, c'est-à-dire par partenaire (source RIGHT). */
+  async listByPaymentMethod(
     campaignId: string,
-  ): Promise<CategorySettlementBalance[]> {
+  ): Promise<PaymentMethodSettlementBalance[]> {
+    const sources = await this.prisma.dataSource.findMany({
+      where: { campaignId, side: LedgerSide.RIGHT },
+      select: { id: true, label: true },
+      orderBy: { createdAt: 'asc' },
+    });
+
     const dueRows = await this.prisma.$queryRaw<
-      Array<{ category: string; due: bigint }>
+      Array<{ source_id: string; due: bigint }>
     >(Prisma.sql`
-      SELECT COALESCE(le."category", ${NO_CATEGORY_LABEL}) AS category,
+      SELECT le."sourceId" AS source_id,
              COALESCE(SUM(le."amount"), 0)::bigint AS due
       FROM "LedgerEntry" le
       WHERE le."campaignId" = ${campaignId}
@@ -256,34 +249,35 @@ export class PartnerSettlementService {
         )
       GROUP BY 1
     `);
+    const dueBySource = new Map(dueRows.map((r) => [r.source_id, r.due]));
 
     const receivedGroups = await this.prisma.partnerSettlementReceipt.groupBy({
-      by: ['category'],
+      by: ['sourceId'],
       where: { campaignId },
       _sum: { amount: true },
     });
+    const receivedBySource = new Map(
+      receivedGroups.map((g) => [g.sourceId, g._sum.amount ?? 0n]),
+    );
 
-    const byCategory = new Map<
-      string,
-      { due: bigint; received: bigint }
-    >();
-    for (const row of dueRows) {
-      byCategory.set(row.category, { due: row.due, received: 0n });
-    }
-    for (const g of receivedGroups) {
-      const key = g.category ?? NO_CATEGORY_LABEL;
-      const entry = byCategory.get(key) ?? { due: 0n, received: 0n };
-      entry.received += g._sum.amount ?? 0n;
-      byCategory.set(key, entry);
-    }
-
-    return Array.from(byCategory.entries())
-      .map(([category, { due, received }]) => ({
-        category,
-        due: due.toString(),
-        received: received.toString(),
-        outstanding: (due - received).toString(),
-      }))
-      .sort((a, b) => (BigInt(b.due) > BigInt(a.due) ? 1 : -1));
+    return sources
+      .map((src) => {
+        const due = dueBySource.get(src.id) ?? 0n;
+        const received = receivedBySource.get(src.id) ?? 0n;
+        return {
+          sourceId: src.id,
+          paymentMethod: src.label,
+          due,
+          received,
+        };
+      })
+      .sort((a, b) => (b.due > a.due ? 1 : b.due < a.due ? -1 : 0))
+      .map((r) => ({
+        sourceId: r.sourceId,
+        paymentMethod: r.paymentMethod,
+        due: r.due.toString(),
+        received: r.received.toString(),
+        outstanding: (r.due - r.received).toString(),
+      }));
   }
 }
