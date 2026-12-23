@@ -22,6 +22,7 @@ export function ReconciliationTabs({
   userId,
   defaultSubTab,
   defaultCategory,
+  defaultPaymentMethod,
 }: {
   campaignId: string;
   role: Role;
@@ -31,6 +32,7 @@ export function ReconciliationTabs({
   defaultSubTab?: string;
   /** Catégorie/canal à pré-filtrer à l'ouverture de « Traitement des écarts ». */
   defaultCategory?: string;
+  defaultPaymentMethod?: string;
 }) {
   // Incrémenté après un run réussi, pour que la liste des écarts se
   // recharge — le run recalcule tout le registre.
@@ -57,6 +59,7 @@ export function ReconciliationTabs({
             role={role}
             userId={userId}
             initialCategory={defaultCategory}
+            initialPaymentMethod={defaultPaymentMethod}
             refreshKey={refreshKey}
           />
         </TabsContent>

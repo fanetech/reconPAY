@@ -28,7 +28,7 @@ export default async function CampaignDetailPage({
   searchParams,
 }: {
   params: { id: string };
-  searchParams: { tab?: string; subtab?: string; category?: string };
+  searchParams: { tab?: string; subtab?: string; category?: string; paymentMethod?: string };
 }) {
   const res = await fetch(`${BACKEND_URL}/api/campaigns/${params.id}`, {
     headers: { cookie: cookies().toString() },
@@ -106,6 +106,7 @@ export default async function CampaignDetailPage({
               userId={user!.userId}
               defaultSubTab={searchParams.subtab}
               defaultCategory={searchParams.category}
+              defaultPaymentMethod={searchParams.paymentMethod}
             />
           </TabsContent>
           <TabsContent value="settlements">

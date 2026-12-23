@@ -6,6 +6,7 @@ import { RedisService } from '../../redis/redis.service';
 import {
   CampaignIndicators,
   IndicatorsService,
+NO_PAYMENT_METHOD_LABEL,
 } from '../indicators/indicators.service';
 import { PartnerSettlementService } from '../campaign/partner-settlement.service';
 import { AlertNotificationService } from '../notifications/alert-notification.service';
@@ -251,7 +252,7 @@ export class AlertEvaluatorService {
    * staging) de chaque côté, gauche ET droite. Une source uploadée mais pas
    * encore « Valider le chargement » reste en STAGED — elle ne compte pas :
    * tant qu'un côté est vide, aucun rapprochement n'a pu être tenté et les
-   * indicateurs qui en dépendent (autoMatchRate, taux d'échec par canal…)
+   * indicateurs qui en dépendent (autoMatchRate, taux d'échec par moyen de paiement…)
    * n'ont pas de sens à évaluer.
    */
   private async hasDataBothSides(campaignId: string): Promise<boolean> {
@@ -272,23 +273,25 @@ export class AlertEvaluatorService {
     ind: CampaignIndicators,
     campaignId: string,
   ): Promise<Candidate[]> {
-    if (rule.metric === 'failureRateByCategory') {
-      // Le calibrage est propre à chaque canal : ce qui est normal pour
-      // ORANGEMONEY ne l'est pas pour MOOVMONEY.
+    if (rule.metric === 'failureRateByPaymentMethod') {
+      // Le calibrage est propre à chaque moyen de paiement : ce qui est
+      // normal pour Orange Money ne l'est pas pour Moov Money. Les lignes
+      // sans moyen de paiement renseigné ne forment pas un moyen de paiement.
       const out: Candidate[] = [];
-      for (const c of ind.volumeByCategory) {
+      for (const p of ind.volumeByPaymentMethod) {
+        if (p.paymentMethod === NO_PAYMENT_METHOD_LABEL) continue;
         const { threshold, calibration } = await this.resolveThreshold(
           campaignId,
           rule,
-          c.category,
+          p.paymentMethod,
         );
-        if (!compare(c.failureRate, rule.operator, threshold)) continue;
+        if (!compare(p.failureRate, rule.operator, threshold)) continue;
         out.push({
-          scope: AlertScope.CHANNEL,
-          targetId: c.category,
+          scope: AlertScope.PAYMENT_METHOD,
+          targetId: p.paymentMethod,
           rule,
-          observed: c.failureRate,
-          category: c.category,
+          observed: p.failureRate,
+          category: p.paymentMethod,
           calibration,
         });
       }

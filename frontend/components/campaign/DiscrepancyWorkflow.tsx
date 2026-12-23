@@ -197,6 +197,7 @@ export function DiscrepancyWorkflow({
   role,
   userId,
   initialCategory,
+  initialPaymentMethod,
   refreshKey = 0,
 }: {
   campaignId: string;
@@ -204,6 +205,7 @@ export function DiscrepancyWorkflow({
   userId: string;
   /** Pré-filtre au montage — raccourci depuis l'alerte d'un canal. */
   initialCategory?: string;
+  initialPaymentMethod?: string;
   /** Incrémenté après un rapprochement : le run recalcule tout le registre. */
   refreshKey?: number;
 }) {
@@ -267,6 +269,10 @@ export function DiscrepancyWorkflow({
   const [categoryFilter, setCategoryFilter] = useState<string | null>(
     initialCategory ?? null,
   );
+  // Même principe pour le moyen de paiement (alerte de taux d'échec).
+  const [paymentMethodFilter, setPaymentMethodFilter] = useState<string | null>(
+    initialPaymentMethod ?? null,
+  );
 
   // Mini tableau de bord : de quoi juger l'état de la file sans ouvrir
   // chaque onglet un par un.
@@ -294,6 +300,7 @@ export function DiscrepancyWorkflow({
       if (search) params.set('ref', search);
       if (typeFilter) params.set('type', typeFilter);
       if (categoryFilter) params.set('category', categoryFilter);
+      if (paymentMethodFilter) params.set('paymentMethod', paymentMethodFilter);
       const res = await fetch(
         `/api/backend/campaigns/${campaignId}/discrepancies?${params}`,
         { cache: 'no-store' },
@@ -307,7 +314,7 @@ export function DiscrepancyWorkflow({
     } finally {
       setLoading(false);
     }
-  }, [campaignId, status, page, search, typeFilter, categoryFilter]);
+  }, [campaignId, status, page, search, typeFilter, categoryFilter, paymentMethodFilter]);
 
   useEffect(() => {
     void load();
@@ -484,6 +491,7 @@ export function DiscrepancyWorkflow({
   else if (status !== ALL) exportParams.set('status', status);
   if (typeFilter) exportParams.set('type', typeFilter);
   if (categoryFilter) exportParams.set('category', categoryFilter);
+  if (paymentMethodFilter) exportParams.set('paymentMethod', paymentMethodFilter);
   if (search) exportParams.set('ref', search);
   const exportQuery = exportParams.toString() ? `?${exportParams}` : '';
 
@@ -569,8 +577,23 @@ export function DiscrepancyWorkflow({
           </button>
         )}
         {/* Filtre par canal, actif quand on arrive depuis le raccourci d'une
-            alerte de canal (failureRateByCategory) — visible et effaçable
+            alerte de taux d'échec (moyen de paiement ou canal) — visible et effaçable
             comme n'importe quel autre filtre. */}
+        {paymentMethodFilter && (
+          <div className="flex items-center gap-1.5 text-xs">
+            <span className="text-muted-foreground">Moyen de paiement :</span>
+            <span className="rounded-full border border-primary/30 bg-primary/5 px-2 py-0.5 font-medium text-primary">
+              {paymentMethodFilter}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPaymentMethodFilter(null)}
+              className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            >
+              Effacer
+            </button>
+          </div>
+        )}
         {categoryFilter && (
           <div className="flex items-center gap-1.5 text-xs">
             <span className="text-muted-foreground">Canal :</span>

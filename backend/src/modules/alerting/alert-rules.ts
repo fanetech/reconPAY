@@ -10,7 +10,7 @@ export type AlertOperator = 'GT' | 'GTE' | 'LT' | 'LTE' | 'EQ';
 /** Métriques évaluables (produites par le moteur d'indicateurs). */
 export type AlertMetric =
   | 'autoMatchRate' // taux de rapprochement auto de la campagne [0..1]
-  | 'failureRateByCategory' // taux d'échec par canal/catégorie [0..1]
+  | 'failureRateByPaymentMethod' // taux d'échec par moyen de paiement [0..1]
   | 'openDiscrepancies' // nombre d'écarts ouverts
   | 'avgLatencyDays' // latence moyenne gauche↔droite (jours)
   | 'partnerOutstandingDays' // retard (jours) sur le reste à recevoir d'un partenaire (source RIGHT)
@@ -109,8 +109,8 @@ const RECIPIENTS_CRITICAL = [Role.ANALYST, Role.SUPERVISOR, Role.ADMIN];
 export const DEFAULT_ALERT_RULES: AlertRule[] = [
   { metric: 'autoMatchRate', operator: 'LT', threshold: 0.5, severity: AlertSeverity.CRITICAL, recipientRoles: RECIPIENTS_CRITICAL },
   { metric: 'autoMatchRate', operator: 'LT', threshold: 0.8, severity: AlertSeverity.WARNING, recipientRoles: RECIPIENTS_WARNING },
-  { metric: 'failureRateByCategory', operator: 'GT', threshold: 0.2, severity: AlertSeverity.CRITICAL, recipientRoles: RECIPIENTS_CRITICAL },
-  { metric: 'failureRateByCategory', operator: 'GT', threshold: 0.1, severity: AlertSeverity.WARNING, recipientRoles: RECIPIENTS_WARNING },
+  { metric: 'failureRateByPaymentMethod', operator: 'GT', threshold: 0.2, severity: AlertSeverity.CRITICAL, recipientRoles: RECIPIENTS_CRITICAL },
+  { metric: 'failureRateByPaymentMethod', operator: 'GT', threshold: 0.1, severity: AlertSeverity.WARNING, recipientRoles: RECIPIENTS_WARNING },
   { metric: 'openDiscrepancies', operator: 'GT', threshold: 10, severity: AlertSeverity.WARNING, recipientRoles: RECIPIENTS_WARNING },
   { metric: 'avgLatencyDays', operator: 'GT', threshold: 2, severity: AlertSeverity.INFO, recipientRoles: [] },
   { metric: 'partnerOutstandingDays', operator: 'GT', threshold: 7, severity: AlertSeverity.WARNING, recipientRoles: RECIPIENTS_WARNING },
@@ -148,7 +148,7 @@ const OPERATOR_LABEL: Record<AlertOperator, string> = {
 
 const METRIC_LABEL: Record<AlertMetric, string> = {
   autoMatchRate: 'Taux de rapprochement auto',
-  failureRateByCategory: "Taux d'échec",
+  failureRateByPaymentMethod: "Taux d'échec",
   openDiscrepancies: "Écarts ouverts",
   avgLatencyDays: 'Latence moyenne (jours)',
   partnerOutstandingDays: 'Retard de versement partenaire (jours)',
@@ -156,12 +156,12 @@ const METRIC_LABEL: Record<AlertMetric, string> = {
 };
 
 const isRate = (m: AlertMetric): boolean =>
-  m === 'autoMatchRate' || m === 'failureRateByCategory';
+  m === 'autoMatchRate' || m === 'failureRateByPaymentMethod';
 
 /** Métriques exprimées en FCFA (montants entiers, sans décimales). */
 const isAmount = (m: AlertMetric): boolean => m === 'partnerOutstandingAmount';
 
-/** Métriques portant sur un partenaire (source RIGHT) plutôt qu'un canal. */
+/** Métriques portant sur un partenaire (source RIGHT) plutôt qu'un moyen de paiement. */
 const isPartnerScoped = (m: AlertMetric): boolean =>
   m === 'partnerOutstandingDays' || m === 'partnerOutstandingAmount';
 
@@ -187,7 +187,7 @@ export function explain(
   const target = category
     ? isPartnerScoped(rule.metric)
       ? ` du partenaire ${category}`
-      : ` du canal ${category}`
+      : ` du moyen de paiement ${category}`
     : '';
   const effective = calibration ? calibration.threshold : rule.threshold;
   const base =

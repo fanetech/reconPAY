@@ -46,7 +46,7 @@ interface SerieResponse {
 /** Métriques historisées, avec le libellé affiché et leur unité. */
 const METRICS: Array<{ key: string; label: string; rate: boolean; byChannel: boolean }> = [
   { key: 'autoMatchRate', label: 'Taux de rapprochement automatique', rate: true, byChannel: false },
-  { key: 'failureRateByCategory', label: "Taux d'échec par canal", rate: true, byChannel: true },
+  { key: 'failureRateByPaymentMethod', label: "Taux d'échec par moyen de paiement", rate: true, byChannel: true },
   { key: 'openDiscrepancies', label: 'Écarts ouverts', rate: false, byChannel: false },
   { key: 'avgLatencyDays', label: 'Latence moyenne (jours)', rate: false, byChannel: false },
 ];

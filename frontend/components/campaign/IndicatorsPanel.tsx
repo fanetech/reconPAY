@@ -145,7 +145,9 @@ export function IndicatorsPanel({ campaignId }: { campaignId: string }) {
           calibrent les seuils adaptatifs. */}
       <IndicatorTrend
         campaignId={campaignId}
-        categories={(data?.volumeByCategory ?? []).map((c) => c.category)}
+        categories={(data?.volumeByPaymentMethod ?? [])
+          .map((p) => p.paymentMethod)
+          .filter((m) => m !== 'Sans moyen de paiement')}
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

@@ -111,6 +111,7 @@ export class DiscrepancyService {
     ref?: string,
     type?: DiscrepancyType,
     category?: string,
+    paymentMethod?: string,
     refunded?: boolean,
   ): Promise<Prisma.CampaignDiscrepancyWhereInput | null> {
     const where: Prisma.CampaignDiscrepancyWhereInput = {
@@ -148,6 +149,16 @@ export class DiscrepancyService {
       and.push({ OR: [{ leftEntryId: { in: ids } }, { rightEntryId: { in: ids } }] });
     }
 
+    if (paymentMethod) {
+      const entries = await this.prisma.ledgerEntry.findMany({
+        where: { campaignId, paymentMethod },
+        select: { id: true },
+      });
+      const ids = entries.map((e) => e.id);
+      if (ids.length === 0) return null;
+      and.push({ OR: [{ leftEntryId: { in: ids } }, { rightEntryId: { in: ids } }] });
+    }
+
     if (and.length > 0) where.AND = and;
     return where;
   }
@@ -160,9 +171,10 @@ export class DiscrepancyService {
     ref?: string,
     type?: DiscrepancyType,
     category?: string,
+    paymentMethod?: string,
     refunded?: boolean,
   ) {
-    const where = await this.buildWhere(campaignId, status, ref, type, category, refunded);
+    const where = await this.buildWhere(campaignId, status, ref, type, category, paymentMethod, refunded);
     if (where === null) {
       return { items: [], total: 0, page: Math.max(page, 1), pageSize };
     }
@@ -200,9 +212,10 @@ export class DiscrepancyService {
     ref?: string,
     type?: DiscrepancyType,
     category?: string,
+    paymentMethod?: string,
     refunded?: boolean,
   ): Promise<{ header: string[]; rows: (string | number)[][] }> {
-    const where = await this.buildWhere(campaignId, status, ref, type, category, refunded);
+    const where = await this.buildWhere(campaignId, status, ref, type, category, paymentMethod, refunded);
     const discrepancies = where === null
       ? []
       : await this.prisma.campaignDiscrepancy.findMany({
@@ -262,9 +275,10 @@ export class DiscrepancyService {
     ref?: string,
     type?: DiscrepancyType,
     category?: string,
+    paymentMethod?: string,
     refunded?: boolean,
   ): Promise<string> {
-    const { header, rows } = await this.filteredTable(campaignId, status, ref, type, category, refunded);
+    const { header, rows } = await this.filteredTable(campaignId, status, ref, type, category, paymentMethod, refunded);
     return toCsv(header, rows);
   }
 
@@ -274,9 +288,10 @@ export class DiscrepancyService {
     ref?: string,
     type?: DiscrepancyType,
     category?: string,
+    paymentMethod?: string,
     refunded?: boolean,
   ): Promise<Buffer> {
-    const { header, rows } = await this.filteredTable(campaignId, status, ref, type, category, refunded);
+    const { header, rows } = await this.filteredTable(campaignId, status, ref, type, category, paymentMethod, refunded);
     return toExcel('Traitement des écarts', header, rows);
   }
 

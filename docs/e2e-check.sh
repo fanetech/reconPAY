@@ -61,7 +61,9 @@ echo "════════ 3. IMPORT CSV → STAGING → COMMIT ════
 SL=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/sources" -H "Content-Type: application/json" -d '{"label":"Transactions","kind":"CSV","side":"LEFT"}' | jq_get id)
 SR=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/sources" -H "Content-Type: application/json" -d '{"label":"Reglements","kind":"CSV","side":"RIGHT"}' | jq_get id)
 [ -n "$SL" ] && [ -n "$SR" ] && ok "2 sources créées (LEFT/RIGHT)" || ko "Création sources"
-UL=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/sources/$SL/upload" -F "file=@$PROJ/exemples-import/transactions_banque.csv")
+# Copie du fichier d'exemple avec un moyen de paiement : le taux d'échec se mesure par moyen de paiement.
+awk -F, 'NR==1{print $0",PAYMENT_METHOD";next}{print $0",Orange Money"}' "$PROJ/exemples-import/transactions_banque.csv" > /tmp/e2e_tx_pm.csv
+UL=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/sources/$SL/upload" -F "file=@/tmp/e2e_tx_pm.csv")
 BL=$(echo "$UL" | jq_get batchId); SLN=$(echo "$UL" | jq_get staged)
 [ "$SLN" = "8" ] && ok "Upload transactions → 8 lignes en staging" || ko "Upload transactions (staged=$SLN)"
 UR=$(curl -s -b /tmp/an.txt -X POST "$F/api/backend/campaigns/$CID/sources/$SR/upload" -F "file=@$PROJ/exemples-import/reglements_banque.csv")
@@ -649,7 +651,7 @@ scope=$(curl -s -b /tmp/an.txt "$F/api/backend/campaigns/$CID2/alerts" | python3
 # Restaure les règles telles qu'elles étaient avant le test (seuil de test à 0 retiré).
 curl -s -b /tmp/adm.txt -X PATCH "$F/api/backend/admin/rules/alerting.rules" -H "Content-Type: application/json" -d "{\"value\": $RULES_CUR}" >/dev/null
 docker exec postgres-container psql -U reconciliation -d reconciliation -c "DELETE FROM \"Campaign\" WHERE name='E2E versements';" >/dev/null 2>&1
-rm -f /tmp/e2e_left.csv /tmp/e2e_right.csv
+rm -f /tmp/e2e_left.csv /tmp/e2e_right.csv /tmp/e2e_tx_pm.csv
 
 echo "════════ 10. MULTI-STRUCTURES (isolation) ════════"
 # Pré-nettoyage (rejouabilité du script)

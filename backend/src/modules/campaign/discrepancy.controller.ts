@@ -46,6 +46,7 @@ export class DiscrepancyController {
     @Query('ref') ref?: string,
     @Query('type') type?: DiscrepancyType,
     @Query('category') category?: string,
+    @Query('paymentMethod') paymentMethod?: string,
     @Query('refunded') refunded?: string,
   ) {
     return this.service.list(
@@ -56,6 +57,7 @@ export class DiscrepancyController {
       ref,
       type,
       category,
+      paymentMethod,
       refunded === 'true',
     );
   }
@@ -80,9 +82,10 @@ export class DiscrepancyController {
     @Query('ref') ref?: string,
     @Query('type') type?: DiscrepancyType,
     @Query('category') category?: string,
+    @Query('paymentMethod') paymentMethod?: string,
     @Query('refunded') refunded?: string,
   ) {
-    const csv = await this.service.exportFilteredCsv(campaignId, status, ref, type, category, refunded === 'true');
+    const csv = await this.service.exportFilteredCsv(campaignId, status, ref, type, category, paymentMethod, refunded === 'true');
     res.set({
       'Content-Type': 'text/csv',
       'Content-Disposition': 'attachment; filename="traitement-ecarts.csv"',
@@ -99,9 +102,10 @@ export class DiscrepancyController {
     @Query('ref') ref?: string,
     @Query('type') type?: DiscrepancyType,
     @Query('category') category?: string,
+    @Query('paymentMethod') paymentMethod?: string,
     @Query('refunded') refunded?: string,
   ) {
-    const buffer = await this.service.exportFilteredExcel(campaignId, status, ref, type, category, refunded === 'true');
+    const buffer = await this.service.exportFilteredExcel(campaignId, status, ref, type, category, paymentMethod, refunded === 'true');
     res.set({
       'Content-Type':
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

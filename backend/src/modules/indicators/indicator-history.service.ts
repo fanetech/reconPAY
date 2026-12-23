@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../../prisma/prisma.service';
-import { CampaignIndicators } from './indicators.service';
+import { CampaignIndicators, NO_PAYMENT_METHOD_LABEL } from './indicators.service';
 
 /**
  * Historisation des indicateurs : chaque recalcul dépose un relevé horodaté,
@@ -89,9 +89,10 @@ export class IndicatorHistoryService {
       push('avgLatencyDays', null, indicators.avgLatencyDays);
     }
 
-    // Taux d'échec ventilé par canal.
-    for (const c of indicators.volumeByCategory) {
-      push('failureRateByCategory', c.category, c.failureRate);
+    // Taux d'échec ventilé par moyen de paiement.
+    for (const p of indicators.volumeByPaymentMethod) {
+      if (p.paymentMethod === NO_PAYMENT_METHOD_LABEL) continue;
+      push('failureRateByPaymentMethod', p.paymentMethod, p.failureRate);
     }
 
     if (rows.length === 0) return 0;

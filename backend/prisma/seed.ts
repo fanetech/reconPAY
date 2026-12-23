@@ -105,8 +105,8 @@ async function main(): Promise<void> {
       value: [
         { metric: 'autoMatchRate', operator: 'LT', threshold: 0.5, severity: 'CRITICAL' },
         { metric: 'autoMatchRate', operator: 'LT', threshold: 0.8, severity: 'WARNING' },
-        { metric: 'failureRateByCategory', operator: 'GT', threshold: 0.2, severity: 'CRITICAL' },
-        { metric: 'failureRateByCategory', operator: 'GT', threshold: 0.1, severity: 'WARNING' },
+        { metric: 'failureRateByPaymentMethod', operator: 'GT', threshold: 0.2, severity: 'CRITICAL' },
+        { metric: 'failureRateByPaymentMethod', operator: 'GT', threshold: 0.1, severity: 'WARNING' },
         { metric: 'openDiscrepancies', operator: 'GT', threshold: 10, severity: 'WARNING' },
         { metric: 'avgLatencyDays', operator: 'GT', threshold: 2, severity: 'INFO' },
       ],

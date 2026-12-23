@@ -204,7 +204,7 @@ async function main(): Promise<void> {
     );
 
     const fixedRule: AlertRule = {
-      metric: 'failureRateByCategory',
+      metric: 'failureRateByPaymentMethod',
       operator: 'GT',
       threshold: 0.2, // le seuil métier par défaut du projet
       severity: 'CRITICAL',

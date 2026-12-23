@@ -17,7 +17,7 @@ import {
 
 type AlertMetric =
   | 'autoMatchRate'
-  | 'failureRateByCategory'
+  | 'failureRateByPaymentMethod'
   | 'openDiscrepancies'
   | 'avgLatencyDays'
   | 'partnerOutstandingDays'
@@ -48,7 +48,7 @@ interface NotificationConfig {
 
 const METRIC_LABEL: Record<AlertMetric, string> = {
   autoMatchRate: 'Taux de rapprochement auto',
-  failureRateByCategory: "Taux d'échec par canal",
+  failureRateByPaymentMethod: "Taux d'échec par moyen de paiement",
   openDiscrepancies: 'Écarts ouverts',
   avgLatencyDays: 'Latence moyenne (jours)',
   partnerOutstandingDays: 'Retard de versement partenaire (jours)',

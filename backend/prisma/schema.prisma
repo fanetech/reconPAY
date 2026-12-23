@@ -66,6 +66,7 @@ enum AlertScope {
   CHANNEL
   MERCHANT
   SOURCE
+  PAYMENT_METHOD
 }
 
 enum AlertSeverity {

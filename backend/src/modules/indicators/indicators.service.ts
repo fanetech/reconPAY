@@ -25,6 +25,9 @@ export interface CategoryIndicator {
   failureRate: number; // part de lignes en écart [0..1]
 }
 
+/** Libellé du groupe de lignes sans moyen de paiement renseigné (à exclure des alertes). */
+export const NO_PAYMENT_METHOD_LABEL = 'Sans moyen de paiement';
+
 /** Même structure que CategoryIndicator, ventilée par moyen de paiement (Orange, Moov...) plutôt que par canal. */
 export interface PaymentMethodIndicator {
   paymentMethod: string;
@@ -190,7 +193,7 @@ export class IndicatorsService {
         failed: bigint;
       }>
     >(Prisma.sql`
-      SELECT COALESCE("paymentMethod", 'Sans moyen de paiement') AS "paymentMethod",
+      SELECT COALESCE("paymentMethod", ${NO_PAYMENT_METHOD_LABEL}) AS "paymentMethod",
              COUNT(*)::bigint AS count,
              COUNT(*) FILTER (WHERE "side" = 'LEFT')::bigint AS count_left,
              COUNT(*) FILTER (WHERE "side" = 'RIGHT')::bigint AS count_right,

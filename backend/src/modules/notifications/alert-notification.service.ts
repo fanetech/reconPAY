@@ -40,7 +40,8 @@ const SEVERITY_COLOR: Record<AlertSeverity, string> = {
 /** Libellés métier des métriques, pour un objet d'email lisible. */
 const METRIC_LABEL: Record<string, string> = {
   autoMatchRate: 'Taux de rapprochement automatique',
-  failureRateByCategory: "Taux d'échec par canal",
+  failureRateByPaymentMethod: "Taux d'échec par moyen de paiement",
+  failureRateByCategory: "Taux d'échec par canal (ancienne règle)",
   openDiscrepancies: 'Écarts ouverts',
   avgLatencyDays: 'Latence moyenne',
   partnerOutstandingDays: 'Retard de versement partenaire',

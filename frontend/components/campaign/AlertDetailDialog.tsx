@@ -23,7 +23,7 @@ import { formatDate, formatFcfa } from '@/lib/format';
 
 export interface AlertDetail {
   id: string;
-  scope: 'CAMPAIGN' | 'CHANNEL' | 'MERCHANT' | 'SOURCE';
+  scope: 'CAMPAIGN' | 'CHANNEL' | 'MERCHANT' | 'SOURCE' | 'PAYMENT_METHOD';
   targetId: string;
   severity: 'INFO' | 'WARNING' | 'CRITICAL';
   status: string;
@@ -54,7 +54,8 @@ const OPERATOR_LABEL: Record<string, string> = {
 
 const METRIC_LABEL: Record<string, string> = {
   autoMatchRate: 'Taux de rapprochement automatique',
-  failureRateByCategory: "Taux d'échec par canal",
+  failureRateByPaymentMethod: "Taux d'échec par moyen de paiement",
+  failureRateByCategory: "Taux d'échec par canal (ancienne règle)",
   openDiscrepancies: 'Écarts ouverts',
   avgLatencyDays: 'Latence moyenne',
   partnerOutstandingDays: 'Retard de versement partenaire',
@@ -63,7 +64,7 @@ const METRIC_LABEL: Record<string, string> = {
 
 /** Les métriques exprimées en taux s'affichent en pourcentage. */
 const isRate = (m: string): boolean =>
-  m === 'autoMatchRate' || m === 'failureRateByCategory';
+  m === 'autoMatchRate' || m === 'failureRateByPaymentMethod' || m === 'failureRateByCategory';
 
 function formatMetricValue(metric: string, value: number): string {
   if (isRate(metric)) return `${Math.round(value * 1000) / 10} %`;
@@ -143,7 +144,9 @@ export function AlertDetailDialog({
   const target =
     alert.scope === 'CAMPAIGN'
       ? 'Toute la campagne'
-      : alert.scope === 'CHANNEL'
+      : alert.scope === 'PAYMENT_METHOD'
+        ? `Moyen de paiement ${String(ctx.category ?? alert.targetId)}`
+        : alert.scope === 'CHANNEL'
         ? `Canal ${String(ctx.category ?? alert.targetId)}`
         : alert.scope === 'SOURCE'
           ? `Partenaire ${String(ctx.sourceLabel ?? alert.targetId)}`
@@ -186,15 +189,15 @@ export function AlertDetailDialog({
           {alert.note && <Row label="Note d'investigation">{alert.note}</Row>}
         </div>
 
-        {/* Raccourci vers les écarts du canal concerné : un taux d'échec
+        {/* Raccourci vers les écarts du moyen de paiement concerné : un taux d'échec
             élevé se résout en traitant les écarts, pas en relisant l'alerte. */}
-        {alert.scope === 'CHANNEL' && (
+        {(alert.scope === 'PAYMENT_METHOD' || alert.scope === 'CHANNEL') && (
           // Plain anchor: next/link to the same page would keep the open tab and filter.
           <a
-            href={`/campaigns/${campaignId}?tab=match&subtab=workflow&category=${encodeURIComponent(String(ctx.category ?? alert.targetId))}`}
+            href={`/campaigns/${campaignId}?tab=match&subtab=workflow&${alert.scope === 'PAYMENT_METHOD' ? 'paymentMethod' : 'category'}=${encodeURIComponent(String(ctx.category ?? alert.targetId))}`}
             className="flex w-fit items-center gap-1.5 text-sm text-primary hover:underline"
           >
-            Voir les écarts du canal {String(ctx.category ?? alert.targetId)}
+            Voir les écarts {alert.scope === 'PAYMENT_METHOD' ? 'du moyen de paiement' : 'du canal'} {String(ctx.category ?? alert.targetId)}
             <ArrowRight className="h-3.5 w-3.5" />
           </a>
         )}

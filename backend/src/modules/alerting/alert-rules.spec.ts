@@ -15,7 +15,7 @@ import {
  */
 
 const rule = (over: Partial<AlertRule> = {}): AlertRule => ({
-  metric: 'failureRateByCategory',
+  metric: 'failureRateByPaymentMethod',
   operator: 'GT',
   threshold: 0.2,
   severity: AlertSeverity.CRITICAL,
@@ -104,7 +104,7 @@ describe('explain', () => {
     expect(text).not.toContain('seuil 50 %');
   });
 
-  it('distingue un partenaire d’un canal', () => {
+  it('distingue un partenaire d’un moyen de paiement', () => {
     const partner = explain(
       rule({ metric: 'partnerOutstandingAmount', threshold: 500000 }),
       766656,
@@ -112,8 +112,9 @@ describe('explain', () => {
     );
     expect(partner).toContain('du partenaire Orange');
 
-    const channel = explain(rule(), 0.4, 'MOOVMONEY');
-    expect(channel).toContain('du canal MOOVMONEY');
+    const method = explain(rule(), 0.4, 'MOOVMONEY');
+    expect(method).toContain('du moyen de paiement MOOVMONEY');
+    expect(method).not.toContain('du canal');
   });
 
   it('mentionne la fenêtre de persistance quand elle est définie', () => {

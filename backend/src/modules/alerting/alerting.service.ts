@@ -128,8 +128,11 @@ export class AlertingService {
 
     const where: Prisma.LedgerEntryWhereInput = { campaignId: alert.campaignId };
     // Portée CAMPAIGN : tout le registre, aucun filtre supplémentaire.
-    if (alert.scope === AlertScope.CHANNEL) {
-      // targetId porte le code du canal (catégorie du registre).
+    if (alert.scope === AlertScope.PAYMENT_METHOD) {
+      // targetId porte le moyen de paiement (Orange Money, Moov Money…).
+      where.paymentMethod = alert.targetId;
+    } else if (alert.scope === AlertScope.CHANNEL) {
+      // Alertes historiques : targetId porte le canal (catégorie du registre).
       where.category = alert.targetId;
     } else if (alert.scope === AlertScope.SOURCE) {
       // targetId porte l'id de la source partenaire (côté droit).

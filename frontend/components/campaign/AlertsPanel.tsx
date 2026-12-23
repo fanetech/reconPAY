@@ -25,7 +25,7 @@ import { ConfirmDialog, type ConfirmRequest } from '@/components/ui/confirm-dial
 
 interface Alert {
   id: string;
-  scope: 'CAMPAIGN' | 'CHANNEL' | 'MERCHANT' | 'SOURCE';
+  scope: 'CAMPAIGN' | 'CHANNEL' | 'MERCHANT' | 'SOURCE' | 'PAYMENT_METHOD';
   targetId: string;
   severity: 'INFO' | 'WARNING' | 'CRITICAL';
   status: string;
@@ -394,6 +394,8 @@ export function AlertsPanel({
                   <span className="text-sm font-medium">
                     {a.scope === 'CAMPAIGN'
                       ? 'Campagne'
+                      : a.scope === 'PAYMENT_METHOD'
+                        ? `Moyen de paiement ${String(ctx.category ?? a.targetId)}`
                       : a.scope === 'CHANNEL'
                         ? `Canal ${String(ctx.category ?? ctx.channelCode ?? a.targetId)}`
                         : a.scope === 'SOURCE'
@@ -426,7 +428,7 @@ export function AlertsPanel({
                   />
                 </div>
               </div>
-              {a.scope === 'CHANNEL' && series.length > 1 && (
+              {(a.scope === 'CHANNEL' || a.scope === 'PAYMENT_METHOD') && series.length > 1 && (
                 <AlertSparkline
                   series={series}
                   lower={Number(ctx.lower ?? 0)}
