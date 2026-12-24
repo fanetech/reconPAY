@@ -19,7 +19,7 @@ règles de gestion, jalons, perspectives).
 |---|---|---|---|
 | Console back-office | [`frontend/`](./frontend) | Next.js (App Router) + TypeScript | 3000 |
 | API métier | [`backend/`](./backend) | NestJS + TypeScript + Prisma | 3001 |
-| Base de données | — (externe au compose : Postgres existant de la machine) | PostgreSQL 16 | 5432 |
+| Base de données | — (conteneur `postgres` du compose, volume `postgres_data`) | PostgreSQL 16 | 5433 (localhost) |
 | Cache / temps réel | — | Redis 7 | 6379 |
 
 Types partagés back/front dans [`shared/`](./shared). Orchestration Docker dans
@@ -32,17 +32,28 @@ Le backend calcule les indicateurs (cache Redis) et évalue les règles d'alerte
 
 ## Démarrage rapide (Docker)
 
-Prérequis : Docker + Docker Compose.
+Prérequis : Docker + Docker Compose v2 (et `openssl`, présent par défaut sous
+macOS et Linux). Sur une machine neuve :
 
 ```bash
-# 1. Préparer les variables d'environnement
-cp infra/.env.example infra/.env
-#    (adapter les mots de passe avant tout déploiement réel)
-
-# 2. Lancer les 3 conteneurs (PostgreSQL reste celui de la machine)
-cd infra
-docker compose --env-file .env up --build
+git clone https://github.com/fanetech/reconPAY.git && cd reconPAY
+git checkout refonte/campagnes
+bash infra/start.sh
 ```
+
+Une seule commande : `start.sh` crée `infra/.env` avec un mot de passe de base et
+un secret JWT générés au hasard (il n'écrase jamais un `.env` existant), puis
+lance PostgreSQL, Redis, le backend, le frontend et le seed, et attend que la
+console réponde. Le premier lancement construit les images (quelques minutes).
+
+Au premier démarrage, le seed crée les comptes de démonstration
+(`analyst@`, `supervisor@`, `admin@demo.local`, mot de passe `Password123!`). Il ne
+s'exécute que sur une base vide : redémarrer la pile ne réinitialise rien.
+Les emails (mot de passe temporaire, alertes) sont capturés par Maildev,
+<http://localhost:1080>, tant qu'aucun serveur SMTP n'est renseigné dans `.env`.
+
+Pour relancer ensuite : `cd infra && docker compose up -d`.
+`docker compose down` conserve les données ; `docker compose down -v` les supprime.
 
 Une fois les conteneurs démarrés :
 

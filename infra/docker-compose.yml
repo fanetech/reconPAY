@@ -1,12 +1,38 @@
-# docker-compose — orchestration des services (redis, backend, frontend,
-# maildev pour capturer les emails de notification en dev).
-# PostgreSQL n'est PAS géré par ce compose : on utilise le conteneur Postgres
-# existant de la machine (ex. `postgres-container`), joint via
-# host.docker.internal — cf. DATABASE_URL dans .env.
-# Lancer depuis infra/ :  docker compose --env-file .env up --build
-# (copier d'abord .env.example en .env)
+# docker-compose — orchestration de toute la plateforme : postgres, redis,
+# backend, frontend, seed (comptes de démo sur base vide) et maildev (capture
+# des emails de notification en dev).
+# Lancer depuis infra/ :  bash start.sh   (crée .env avec des secrets générés
+# s'il manque, puis docker compose up -d --build).
+# Pour utiliser un PostgreSQL déjà présent sur la machine plutôt que celui du
+# compose, renseigner DATABASE_URL dans .env (voir .env.example).
 
 services:
+  postgres:
+    # Variante Debian : l'initialisation de la variante Alpine dépassait 4 minutes
+    # sur Docker Desktop macOS et la vérification de santé abandonnait avant.
+    image: postgres:16
+    container_name: reconciliation-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-reconciliation}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant, copier .env.example en .env ou lancer start.sh}
+      POSTGRES_DB: ${POSTGRES_DB:-reconciliation}
+    # Publié sur la boucle locale seulement (outils SQL) ; les conteneurs
+    # passent par le réseau interne.
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      # Première initialisation du volume : 30 s mesurées sur un Mac, davantage sur une machine lente.
+      start_period: 30s
+    networks:
+      - internal
+
   redis:
     image: redis:7-alpine
     container_name: reconciliation-redis
@@ -31,8 +57,8 @@ services:
     container_name: reconciliation-maildev
     restart: unless-stopped
     ports:
-      - "1080:1080"
-      - "1025:1025"
+      - "${MAILDEV_WEB_PORT:-1080}:1080"
+      - "${MAILDEV_SMTP_PORT:-1025}:1025"
     networks:
       - internal
 
@@ -44,8 +70,9 @@ services:
     restart: unless-stopped
     environment:
       PORT: 3001
-      DATABASE_URL: ${DATABASE_URL}
-      REDIS_URL: ${REDIS_URL}
+      # Par défaut : le PostgreSQL du compose. DATABASE_URL (facultative) le remplace.
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-reconciliation}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-reconciliation}?schema=public}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
       JWT_SECRET: ${JWT_SECRET}
       SMTP_HOST: ${SMTP_HOST:-}
@@ -56,10 +83,12 @@ services:
       SMTP_SECURE: ${SMTP_SECURE:-false}
     ports:
       - "${BACKEND_PORT:-3001}:3001"
-    # host.docker.internal → Postgres externe (hors compose)
+    # Nécessaire seulement si DATABASE_URL vise un Postgres de l'hôte.
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
+      postgres:
+        condition: service_healthy
       redis:
         condition: service_healthy
       maildev:
@@ -69,12 +98,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      # Postgres est externe (host.docker.internal, hors compose) : sa
-      # disponibilité au démarrage varie selon l'état de l'hôte. Une marge
-      # courte (15s) déclarait parfois le conteneur unhealthy en pleine
-      # migration/connexion, forçant l'arrêt du frontend qui en dépend
-      # (condition: service_healthy) alors que le backend finissait par
-      # démarrer correctement quelques secondes plus tard.
+      # Marge pour les migrations Prisma au premier démarrage, et pour un
+      # Postgres externe (DATABASE_URL) qui redémarre en même temps.
       start_period: 60s
     networks:
       - internal
@@ -102,7 +127,29 @@ services:
     networks:
       - internal
 
+  # Crée comptes de démo, canaux et partenaires sur une base vide, une fois les migrations appliquées.
+  # Construit sur l'étape build du Dockerfile : ts-node est absent de l'image d'exécution.
+  seed:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      target: build
+    container_name: reconciliation-seed
+    restart: "no"
+    command: ["npx", "prisma", "db", "seed"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-reconciliation}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-reconciliation}?schema=public}
+      SEED_ONLY_IF_EMPTY: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - internal
+
 volumes:
+  postgres_data:
   redis_data:
 
 networks:

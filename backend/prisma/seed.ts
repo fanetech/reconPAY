@@ -14,6 +14,14 @@ const prisma = new PrismaClient();
 const DEMO_ORG_ID = '00000000-0000-0000-0000-000000000001';
 
 async function main(): Promise<void> {
+  // Le seed réécrit règles, rôles et noms : le démarrage Docker ne le lance donc
+  // que sur une base vide, pour ne pas écraser les réglages d'une base déjà utilisée.
+  if (process.env.SEED_ONLY_IF_EMPTY === 'true' && (await prisma.user.count()) > 0) {
+    // eslint-disable-next-line no-console
+    console.log('Base déjà initialisée : seed ignoré.');
+    return;
+  }
+
   // ---- Structure de démonstration (multi-structures) ----
   await prisma.organization.upsert({
     where: { id: DEMO_ORG_ID },
